@@ -1,4 +1,4 @@
 [submodule "external/EvoSkill"]
 	path = external/EvoSkill
-	url = git@github.com:Kuzoto/EvoSkill.git
+	url = https://github.com/Kuzoto/EvoSkill.git
 	branch = skilltree

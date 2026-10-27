@@ -5,6 +5,9 @@ CSE592_Project_Proposal*.pdf
 # Secrets
 .env
 
+#Webcache
+cache/
+
 # Python
 __pycache__/
 
