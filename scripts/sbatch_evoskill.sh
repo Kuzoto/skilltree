@@ -93,6 +93,9 @@
 #                over SKILLTREE (eval modes only: the evolution loop writes flat skills
 #                to .claude/skills, which the tree does not see).
 #   SKILLTREE    tree directory for SKILL_MODE=tree (e.g. trees/test-v1)
+#   SKILLS_FROM_TREE  copy a tree's skills (flattened) into the run's .claude/skills, so
+#                SKILL_MODE=tool|inject baselines see exactly the skills tree mode serves
+#                (use with SEED_SKILLS=0 and MODE=eval-baseline[-test]).
 #   SKILLTREE_EMBED_DEPTH  layers 1..x reached only by embedding search (default 1)
 #   SKILLTREE_TOP_K        entry-layer matches per query (default 1)
 #   SKILLTREE_NAMES        none (default) | top | all — node names in the tool description

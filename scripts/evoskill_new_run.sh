@@ -20,6 +20,8 @@
 #            DATASET_PATH (override the bench's CSV)  FORCE=1 (re-render an existing run)
 #            SKILL_MODE=tool|inject|both|tree (how skills reach the agent; default tool)
 #            SKILLTREE=<tree dir>      library for SKILL_MODE=tree (linked as <run>/.skilltree)
+#            SKILLS_FROM_TREE=<tree>   copy that tree's skills (flattened) into .claude/skills,
+#                                      for tool/inject baselines over the same skills
 #            SKILLTREE_NAMES=none|top|all  names put in the skilltree tool description
 #            SKILLTREE_EMBED_DEPTH=<x> layers 1..x reached by embedding search (default 1)
 #            TOOL_OUTPUT_LIMIT=<bytes> cap each tool result before it enters the session
@@ -110,6 +112,24 @@ seed_skills() {
     return 0
 }
 
+# ── Flat copy of a tree's skills ─────────────────────────────────────────────
+# SKILLS_FROM_TREE=<tree dir>: copy every skill in the tree, flattened, into
+# .claude/skills, so the tool/inject baselines get exactly the skills that
+# SKILL_MODE=tree serves (skill content held fixed across delivery modes).
+seed_from_tree() {
+    local dst="$1/.claude/skills" tree="${SKILLS_FROM_TREE:-}" n=0 md d
+    [ -n "$tree" ] || return 0
+    [ -d "$tree" ] || die "SKILLS_FROM_TREE not found: $tree"
+    mkdir -p "$dst"
+    while IFS= read -r md; do
+        d="$(dirname "$md")"
+        [ -e "$dst/$(basename "$d")" ] && continue
+        cp -r "$d" "$dst/"
+        n=$((n + 1))
+    done < <(find "$tree" -mindepth 2 -name SKILL.md | sort)
+    echo "  copied $n skill(s) from $tree into .claude/skills ($(ls "$dst" | wc -l) total)" >&2
+}
+
 # ── SkillTree tool ───────────────────────────────────────────────────────────
 # SKILL_MODE=tree: link the library into the run, install the opencode custom tool
 # (opencode/tool/skilltree.ts, which drives the Python package through
@@ -139,6 +159,7 @@ if [ -d "$RUN_DIR/.evoskill" ] && [ "${FORCE:-0}" != 1 ]; then
     # Still make sure the vllm model entry is present (served name may be new).
     case "$MODEL" in vllm-local/*) skilltree_ensure_opencode_model "$RUN_DIR/opencode.json" "${MODEL#vllm-local/}" >&2 ;; esac
     seed_skills "$RUN_DIR"
+    seed_from_tree "$RUN_DIR"
     install_skilltree "$RUN_DIR"
     echo "$RUN_DIR"; exit 0
 fi
@@ -268,6 +289,7 @@ __pycache__/
 .opencode/skilltree-description.txt
 EOF
 seed_skills "$RUN_DIR"
+seed_from_tree "$RUN_DIR"
 install_skilltree "$RUN_DIR"
 
 if [ ! -d "$RUN_DIR/.git" ]; then
