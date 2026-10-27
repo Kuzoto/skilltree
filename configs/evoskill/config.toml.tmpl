@@ -1,0 +1,44 @@
+# EvoSkill run configuration — rendered by scripts/evoskill_new_run.sh.
+# Placeholders (@NAME@) are filled from the launcher environment.
+
+[harness]
+# Agent runtime: opencode | codex | claude
+name = "@HARNESS@"
+
+# "<provider>/<model>" as known to opencode.json (e.g. vllm-local/skill-ft,
+# arc/gpt-oss-120b, openrouter/openai/gpt-oss-120b, togetherai/Qwen/Qwen3.5-9B).
+model = "@MODEL@"
+
+# Extra folders the agent may read (OfficeQA docs etc.).
+data_dirs = [@DATA_DIRS@]
+
+timeout_seconds = @TIMEOUT@
+max_retries = @RETRIES@
+
+# How active skills reach the agent:
+#   tool   — agent must call the Skill tool (EvoSkill default)
+#   inject — full skill text in the system prompt (SkillOpt / WikiSkill style),
+#            Skill tool withdrawn; removes triggering as a confound
+#   both   — inject and keep the tool (diagnostics only)
+#   tree   — SkillTree: hierarchical skilltree tool over $SKILLTREE_PATH, Skill tool withdrawn
+skill_mode = "@SKILL_MODE@"
+
+[evolution]
+mode = "skill_only"
+iterations = @ITERATIONS@
+frontier_size = @FRONTIER@
+concurrency = @CONCURRENCY@
+no_improvement_limit = @NO_IMPROVEMENT@
+failure_samples = @FAILURE_SAMPLES@
+
+[dataset]
+path = "@DATASET_PATH@"
+question_column = "@QCOL@"
+ground_truth_column = "@ACOL@"
+@CATEGORY_LINE@
+train_ratio = @TRAIN_RATIO@
+val_ratio = @VAL_RATIO@
+
+[scorer]
+# exact | multi_tolerance | llm | script | livecodebench | mcq
+type = "@SCORER@"

@@ -1,0 +1,17 @@
+# SkillTree runtime dependencies (mirrors pyproject.toml; uv users can run `uv sync` instead).
+#   pip install -r requirements.txt
+# Run from the repo root: the last line installs the skilltree package and CLI.
+#
+# torch: any build works; the embedder runs on CPU. Colab's preinstalled torch satisfies
+# this as is. On a CPU-only machine, avoid the multi-GB CUDA wheels with
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# Versions below are minimums; tested with numpy 2.5.4, sentence-transformers 6.2.0,
+# torch 2.14.1, scikit-learn 1.9.1, openai 3.40.0.
+numpy>=1.26
+pyyaml>=6
+sentence-transformers>=3.0
+torch>=2.3
+scikit-learn>=1.4
+openai>=1.40
+pytest>=8
+-e .

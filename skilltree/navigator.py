@@ -1,0 +1,225 @@
+"""The SkillTree tool's behaviour, independent of how it is exposed to the model.
+
+One call: SkillTree(query?, parent?, child?)
+
+  1. Resolve the starting node.
+       query given                      -> embed it, pick the closest entry-layer node(s)
+       parent given, depth >= x         -> that node
+       no query, parent missing/shallow -> error asking for a query
+     The top x layers are only reachable by embedding search: the model describes
+     the skill it wants, it does not page through broad categories.
+  2. Answer from the starting node.
+       child given    -> that child alone (a leaf child is loaded in full)
+       node is a leaf -> load it in full
+       otherwise      -> list the node's children
+
+Listings use opencode's own Skill-tool format ("## Available Skills" /
+"- **name**: description"); loaded skills use its <skill_content> block.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .tree import SKILL_FILE, Node, SkillTree
+
+MAX_LISTED_FILES = 10  # opencode samples at most 10 bundled files per skill
+
+
+@dataclass
+class Result:
+    output: str
+    meta: dict = field(default_factory=dict)
+
+
+class ToolError(Exception):
+    pass
+
+
+class Navigator:
+    def __init__(self, tree: SkillTree, embedder=None, *, embed_depth: int = 1, top_k: int = 1):
+        if embed_depth < 1:
+            raise ValueError("embed_depth must be >= 1 (depth 0 is the root)")
+        self.tree = tree
+        self.embedder = embedder
+        self.embed_depth = embed_depth
+        self.top_k = max(1, top_k)
+        self.entries = tree.entry_layer(embed_depth)
+        self.entry_vecs: np.ndarray | None = None
+        if embedder is not None and self.entries:
+            self.entry_vecs = embedder.encode([n.description or n.name for n in self.entries])
+
+    # ── public ────────────────────────────────────────────────────────────
+    def call(self, query: str | None = None, parent: str | None = None,
+             child: str | None = None) -> Result:
+        query = (query or "").strip() or None
+        parent = (parent or "").strip() or None
+        child = (child or "").strip() or None
+        try:
+            return self._call(query, parent, child)
+        except ToolError as e:
+            return Result(f"Error: {e}", {"action": "error", "error": str(e),
+                                          "query": query, "parent": parent, "child": child})
+
+    # ── internals ─────────────────────────────────────────────────────────
+    def _call(self, query, parent, child) -> Result:
+        meta: dict = {"query": query, "parent": parent, "child": child}
+
+        if query is not None:
+            matches = self._search(query)
+            meta["matches"] = [{"name": n.name, "depth": n.depth, "score": round(s, 4)}
+                               for n, s in matches]
+            if child is not None:
+                # "check this child of whatever matched": only meaningful for one match
+                start = matches[0][0]
+                meta["start"] = start.name
+                return self._child(start, child, meta)
+            return self._listing_for_matches(matches, meta)
+
+        if parent is None and child is not None:
+            raise ToolError(
+                "`child` must be used together with `parent`, the category it was listed "
+                f"under. To load the skill {child!r} directly, pass it as `parent`."
+            )
+        if parent is None:
+            raise ToolError(
+                "provide `query`: a short description of the skill you need "
+                "(e.g. \"verify numeric claims against primary sources\"). "
+                "`parent` only accepts names from an earlier SkillTree result."
+            )
+        node = self.tree.get(parent)
+        if node is None:
+            raise ToolError(
+                f"no skill or category named {parent!r}. Use a name exactly as an earlier "
+                "SkillTree result printed it, or search again with `query`."
+            )
+        if node.depth < self.embed_depth and not node.is_leaf:
+            raise ToolError(
+                f"{node.name!r} is too broad to list directly. Call SkillTree with `query` "
+                "describing the skill you need instead."
+            )
+        meta["start"] = node.name
+        if child is not None:
+            return self._child(node, child, meta)
+        if node.is_leaf:
+            return self._load(node, meta)
+        return self._listing(node.children, meta, header=None)
+
+    def _search(self, query: str) -> list[tuple[Node, float]]:
+        if self.embedder is None or self.entry_vecs is None:
+            raise ToolError("embedding search is unavailable; call with `parent` instead")
+        q = self.embedder.encode([query], query=True)[0]
+        scores = self.entry_vecs @ q
+        order = np.argsort(-scores)[: self.top_k]
+        return [(self.entries[i], float(scores[i])) for i in order]
+
+    def _child(self, node: Node, child: str, meta: dict) -> Result:
+        target = next((c for c in node.children if c.name == child), None)
+        if target is None:
+            names = ", ".join(c.name for c in node.children) or "(none)"
+            raise ToolError(f"{child!r} is not under {node.name!r}. Entries under it: {names}")
+        if target.is_leaf:
+            return self._load(target, meta)
+        return self._listing([target], meta, header=None)
+
+    def _listing_for_matches(self, matches: list[tuple[Node, float]], meta: dict) -> Result:
+        # A matched category is shown by its contents; a matched leaf is shown as itself
+        # (it is loaded only when the model names it).
+        shown: list[Node] = []
+        for node, _ in matches:
+            for n in ([node] if node.is_leaf else node.children):
+                if n not in shown:
+                    shown.append(n)
+        cats = [n.name for n, _ in matches if not n.is_leaf]
+        header = f"Closest match{'es' if len(cats) > 1 else ''}: {', '.join(cats)}" if cats else None
+        return self._listing(shown, meta, header=header)
+
+    def _listing(self, nodes: list[Node], meta: dict, header: str | None) -> Result:
+        lines = ["## Available Skills"]
+        if header:
+            lines.insert(0, header + "\n")
+        for n in nodes:
+            if n.is_leaf:
+                lines.append(f"- **{n.name}**: {n.description}")
+            else:
+                k = len(n.children)
+                lines.append(f"- **{n.name}** (category, {k} entr{'y' if k == 1 else 'ies'}): "
+                             f"{n.description}")
+        meta.update(action="list", returned=[n.name for n in nodes])
+        return Result("\n".join(lines), meta)
+
+    def _load(self, node: Node, meta: dict) -> Result:
+        files = []
+        for p in sorted(node.path.rglob("*")):
+            if p.is_file() and p.name != SKILL_FILE and not any(
+                part.startswith(".") for part in p.relative_to(node.path).parts
+            ):
+                files.append(f"<file>{p}</file>")
+            if len(files) >= MAX_LISTED_FILES:
+                break
+        out = "\n".join([
+            f'<skill_content name="{node.name}">',
+            f"# Skill: {node.name}",
+            "",
+            node.skill_body(),
+            "",
+            f"Base directory for this skill: {Path(node.path).as_uri()}",
+            "Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.",
+            "Note: file list is sampled.",
+            "",
+            "<skill_files>",
+            "\n".join(files),
+            "</skill_files>",
+            "</skill_content>",
+        ])
+        meta.update(action="load", returned=[node.name])
+        return Result(out, meta)
+
+
+def tool_description(tree: SkillTree, *, names: str = "none", embed_depth: int = 1) -> str:
+    """Description shown to the model in the tool schema.
+
+    names: "none" (default), "top" (names of the entry layer), or "all" (the full name
+    tree: the ablation where the model can jump straight to a leaf by name).
+    """
+    text = [
+        "Find and load skills from a hierarchical skill library. Skills provide specialized "
+        "methodologies and workflows; load one whenever it matches the task.",
+        "",
+        "How to use:",
+        "1. Call with `query`: a short description of the skill you need "
+        "(e.g. \"check that a numeric answer is exhaustive\"). Returns the closest "
+        "category and the skills under it.",
+        "2. Call with `parent` set to a category name from an earlier result to list what is under it. "
+        "Also set `child` to see just one entry under that parent.",
+        "3. Set `parent` (or `child`) to a skill name to load the skill's full instructions.",
+        "",
+        "Results list entries as `- **name**: description`; entries marked (category) contain more entries.",
+    ]
+    if names == "top":
+        top = tree.entry_layer(embed_depth)
+        text += ["", "Top-level categories: " + ", ".join(n.name for n in top)]
+    elif names == "all":
+        text += ["", "Library layout (names only):", tree.render()]
+    elif names != "none":
+        raise ValueError(f"names must be none|top|all, not {names!r}")
+    return "\n".join(text)
+
+
+def from_env(tree_path: str | Path | None = None, *, with_embedder: bool = True) -> Navigator:
+    """Build a Navigator from SKILLTREE_* environment variables."""
+    tree = SkillTree.load(tree_path or os.environ.get("SKILLTREE_PATH") or ".skilltree")
+    embedder = None
+    if with_embedder:
+        from .embed import Embedder
+        embedder = Embedder()
+    return Navigator(
+        tree,
+        embedder,
+        embed_depth=int(os.environ.get("SKILLTREE_EMBED_DEPTH", "1")),
+        top_k=int(os.environ.get("SKILLTREE_TOP_K", "1")),
+    )

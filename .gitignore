@@ -1,0 +1,21 @@
+
+# Project proposal
+CSE592_Project_Proposal*.pdf
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+
+# EvoSkill run projects (each its own git repo)
+evoskill-runs/
+
+# Logs, traces, Slurm output, vLLM node files
+results/
+job-outputs/
+runs/
+
+# Trees built by the organizer; the hand-built test tree is tracked
+trees/*
+!trees/test-v1/
