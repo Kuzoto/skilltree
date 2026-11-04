@@ -179,7 +179,7 @@ def test_top_k_merges_matches(tree):
 
 def test_tool_description_name_modes(tree):
     none = tool_description(tree, names="none")
-    assert "unit-tests" not in none and "research" not in none.split("How to use")[1]
+    assert "unit-tests" not in none and "research" not in none.split("Parameters:")[1]
     assert "Top-level categories: coding, json-format, research" in tool_description(tree, names="top")
     full = tool_description(tree, names="all")
     assert "    - numeric-check" in full
@@ -218,3 +218,25 @@ def test_server_protocol(tree, monkeypatch, tmp_path):
     logged = [json.loads(x) for x in log.read_text().splitlines()]
     assert [x["action"] for x in logged] == ["list", "list"]  # the ping is not logged
     assert logged[0]["session"] == "s1"
+
+
+def test_no_match_below_min_score(tree):
+    nav = Navigator(tree, WordEmbedder(), embed_depth=1, min_score=0.99)
+    res = nav.call(query="verify numbers")
+    assert res.meta["action"] == "no_match" and res.meta["returned"] == []
+    assert res.meta["matches"]  # scores are still logged for calibration
+    assert "No skill in the library matches" in res.output
+    # query + child also stops at the cutoff instead of descending into a weak match
+    assert nav.call(query="verify numbers", child="verification").meta["action"] == "no_match"
+
+
+def test_min_score_zero_keeps_old_behaviour(tree):
+    nav = Navigator(tree, WordEmbedder(), embed_depth=1, min_score=0.0)
+    assert nav.call(query="verify numbers and claims").meta["action"] == "list"
+
+
+def test_tool_description_explains_params(tree):
+    d = tool_description(tree)
+    for p in ("`query`", "`parent`", "`child`"):
+        assert p in d
+    assert "only to start" in d and "never to continue" in d

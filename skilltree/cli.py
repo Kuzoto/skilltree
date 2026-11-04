@@ -17,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-from .navigator import Navigator, tool_description
+from .navigator import DEFAULT_MIN_SCORE, Navigator, tool_description
 from .tree import SkillTree
 
 
@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--child")
     p.add_argument("--embed-depth", type=int, default=int(os.environ.get("SKILLTREE_EMBED_DEPTH", "1")))
     p.add_argument("--top-k", type=int, default=int(os.environ.get("SKILLTREE_TOP_K", "1")))
+    p.add_argument("--min-score", type=float,
+                   default=float(os.environ.get("SKILLTREE_MIN_SCORE", DEFAULT_MIN_SCORE)))
     p.add_argument("--meta", action="store_true", help="also print the call metadata")
 
     p = sub.add_parser("describe")
@@ -78,7 +80,8 @@ def main(argv: list[str] | None = None) -> None:
         if args.query:
             from .embed import Embedder
             embedder = Embedder()
-        nav = Navigator(tree, embedder, embed_depth=args.embed_depth, top_k=args.top_k)
+        nav = Navigator(tree, embedder, embed_depth=args.embed_depth, top_k=args.top_k,
+                        min_score=args.min_score)
         res = nav.call(args.query, args.parent, args.child)
         print(res.output)
         if args.meta:

@@ -3,7 +3,8 @@
 One call: SkillTree(query?, parent?, child?)
 
   1. Resolve the starting node.
-       query given                      -> embed it, pick the closest entry-layer node(s)
+       query given                      -> embed it, pick the closest entry-layer node(s);
+                                           none scoring >= min_score -> "no match" result
        parent given, depth >= x         -> that node
        no query, parent missing/shallow -> error asking for a query
      The top x layers are only reachable by embedding search: the model describes
@@ -28,6 +29,12 @@ import numpy as np
 from .tree import SKILL_FILE, Node, SkillTree
 
 MAX_LISTED_FILES = 10  # opencode samples at most 10 bundled files per skill
+# Cosine similarity (bge-base-en-v1.5, query instruction on) an entry-layer node must
+# reach for a query to count as a match. Calibrated with scripts/eval_routing.py on
+# trees/test-v1 (68 hand-written queries, 2026-11-04): at x=1, 0.45 keeps 37/38 in-scope
+# queries and rejects 19/20 fact/web-search-style queries and 7/10 out-of-domain ones
+# (x=2: 0.95 / 1.00 / 0.70). Re-calibrate for a different tree or embedding model.
+DEFAULT_MIN_SCORE = 0.45
 
 
 @dataclass
@@ -41,13 +48,15 @@ class ToolError(Exception):
 
 
 class Navigator:
-    def __init__(self, tree: SkillTree, embedder=None, *, embed_depth: int = 1, top_k: int = 1):
+    def __init__(self, tree: SkillTree, embedder=None, *, embed_depth: int = 1, top_k: int = 1,
+                 min_score: float = DEFAULT_MIN_SCORE):
         if embed_depth < 1:
             raise ValueError("embed_depth must be >= 1 (depth 0 is the root)")
         self.tree = tree
         self.embedder = embedder
         self.embed_depth = embed_depth
         self.top_k = max(1, top_k)
+        self.min_score = min_score
         self.entries = tree.entry_layer(embed_depth)
         self.entry_vecs: np.ndarray | None = None
         if embedder is not None and self.entries:
@@ -70,9 +79,12 @@ class Navigator:
         meta: dict = {"query": query, "parent": parent, "child": child}
 
         if query is not None:
-            matches = self._search(query)
+            ranked = self._search(query)
             meta["matches"] = [{"name": n.name, "depth": n.depth, "score": round(s, 4)}
-                               for n, s in matches]
+                               for n, s in ranked]
+            matches = [(n, s) for n, s in ranked if s >= self.min_score]
+            if not matches:
+                return self._no_match(ranked, meta)
             if child is not None:
                 # "check this child of whatever matched": only meaningful for one match
                 start = matches[0][0]
@@ -116,6 +128,18 @@ class Navigator:
         scores = self.entry_vecs @ q
         order = np.argsort(-scores)[: self.top_k]
         return [(self.entries[i], float(scores[i])) for i in order]
+
+    def _no_match(self, ranked: list[tuple[Node, float]], meta: dict) -> Result:
+        best = ranked[0][1] if ranked else float("nan")
+        meta.update(action="no_match", returned=[], min_score=self.min_score)
+        return Result(
+            "No skill in the library matches this query closely enough "
+            f"(best similarity {best:.2f}, threshold {self.min_score:.2f}).\n"
+            "The query should describe the kind of method you need (e.g. \"verify a "
+            "numeric claim against primary sources\"), not the facts of the question. "
+            "Rephrase it once in those terms, or continue the task without a skill.",
+            meta,
+        )
 
     def _child(self, node: Node, child: str, meta: dict) -> Result:
         target = next((c for c in node.children if c.name == child), None)
@@ -187,18 +211,28 @@ def tool_description(tree: SkillTree, *, names: str = "none", embed_depth: int =
     tree: the ablation where the model can jump straight to a leaf by name).
     """
     text = [
-        "Find and load skills from a hierarchical skill library. Skills provide specialized "
-        "methodologies and workflows; load one whenever it matches the task.",
+        "Find and load skills from a hierarchical skill library. A skill is a set of "
+        "instructions for a kind of task (a method or workflow, not facts). Use this tool "
+        "at the start of a task, and again when a new part of the task needs a different "
+        "method. If nothing relevant is found, continue without a skill.",
         "",
-        "How to use:",
-        "1. Call with `query`: a short description of the skill you need "
-        "(e.g. \"check that a numeric answer is exhaustive\"). Returns the closest "
-        "category and the skills under it.",
-        "2. Call with `parent` set to a category name from an earlier result to list what is under it. "
-        "Also set `child` to see just one entry under that parent.",
-        "3. Set `parent` (or `child`) to a skill name to load the skill's full instructions.",
+        "Parameters:",
+        "- `query`: START a new search. Describe the kind of skill or method you need, "
+        "e.g. \"verify that a count or superlative answer is exhaustive\". Do not put the "
+        "question's facts or a web-search query here: this searches skills, not the web. "
+        "Returns the closest category and the entries under it. Use `query` only to start "
+        "a traversal, never to continue one.",
+        "- `parent`: CONTINUE from an earlier result. Give a name exactly as a result "
+        "printed it. A category name lists the entries under it; a skill name loads that "
+        "skill's full instructions.",
+        "- `child`: optional, only together with `parent`: return just this one entry "
+        "under `parent` (a skill is loaded in full).",
         "",
-        "Results list entries as `- **name**: description`; entries marked (category) contain more entries.",
+        "Typical use: (1) `query` -> a list of entries; (2) `parent` = a category from that "
+        "list to go deeper, or `parent` = a skill name to load it; (3) follow the loaded "
+        "skill's instructions.",
+        "Results list entries as `- **name**: description`; entries marked (category) "
+        "contain more entries.",
     ]
     if names == "top":
         top = tree.entry_layer(embed_depth)
@@ -222,4 +256,5 @@ def from_env(tree_path: str | Path | None = None, *, with_embedder: bool = True)
         embedder,
         embed_depth=int(os.environ.get("SKILLTREE_EMBED_DEPTH", "1")),
         top_k=int(os.environ.get("SKILLTREE_TOP_K", "1")),
+        min_score=float(os.environ.get("SKILLTREE_MIN_SCORE", DEFAULT_MIN_SCORE)),
     )

@@ -43,7 +43,7 @@ to one.
 | | Version | Notes |
 |---|---|---|
 | Cluster | U-M CSE **Frances** (Slurm) | account `poesia`, partition `pdefault`, untyped `--gres=gpu:N`, at most 4 GPUs per user. Colab works too: `colab/README.md` |
-| `opencode` CLI | **1.19.5** (also tested: 1.3.3) | EvoSkill's harness. `curl -fsSL https://opencode.ai/install \| bash -s -- --version 1.19.5` installs to `~/.opencode/bin` |
+| `opencode` CLI | 1.19.5 on Frances; EvoSkill was built against **1.3.3** | EvoSkill's harness. **Known issue (2026-11-04):** EvoSkill evals under 1.19.5 fail with `400 Bad Request` from `POST /session/<id>/message` after the model has run (jobs 4988, 5020); the skilltree tool itself works on both versions. `curl -fsSL https://opencode.ai/install \| bash -s -- --version 1.19.5` installs to `~/.opencode/bin` |
 | `uv` | 0.13+ | builds both venvs |
 | Python | 3.12 (SkillTree needs ≥3.11, EvoSkill ≥3.12) | `uv` fetches it if missing |
 | `git` | with submodule support | `external/EvoSkill` is a submodule |
@@ -171,6 +171,7 @@ cache key.
 | `SKILLTREE` | (required) | tree directory |
 | `SKILLTREE_EMBED_DEPTH` | 1 | x: layers 1..x are reached only by embedding search |
 | `SKILLTREE_TOP_K` | 1 | entry-layer matches merged per query |
+| `SKILLTREE_MIN_SCORE` | `DEFAULT_MIN_SCORE` in `navigator.py` | no-match cutoff on the best entry-layer cosine; below it the tool says no skill matches |
 | `SKILLTREE_NAMES` | none | none / top / all names in the tool description |
 | `SKILLTREE_EMBED_MODEL` | BAAI/bge-base-en-v1.5 | any sentence-transformers model |
 | `SKILLTREE_EMBED_THREADS` | 4 | torch CPU threads (uncapped torch was ~400x slower on a busy node) |

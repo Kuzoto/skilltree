@@ -31,7 +31,7 @@ function readDescription(): string {
   try {
     return fs.readFileSync(file, "utf8").trim()
   } catch {
-    return "Find and load skills from a hierarchical skill library. Call with `query` describing the skill you need; then use `parent` (and optionally `child`) with names from the result to go deeper or load a skill."
+    return "Find and load skills from a hierarchical skill library. Start with `query` describing the kind of method you need; then continue with `parent` (and optionally `child`) using names from the result to go deeper or load a skill. Use `query` only to start a search, never to continue one."
   }
 }
 
@@ -113,15 +113,15 @@ export default tool({
     query: tool.schema
       .string()
       .optional()
-      .describe("Short description of the skill you need. Searches the library and lists the closest category."),
+      .describe("Starts a new search: describe the kind of skill/method you need (not the question's facts, not a web search). Use only to begin a traversal."),
     parent: tool.schema
       .string()
       .optional()
-      .describe("A category name from an earlier result to list its entries, or a skill name to load it."),
+      .describe("Continues a traversal: a name exactly as an earlier result printed it. A category lists its entries; a skill is loaded in full."),
     child: tool.schema
       .string()
       .optional()
-      .describe("With `parent`: return only this entry under it (a skill is loaded in full)."),
+      .describe("Optional, only with `parent`: return just this one entry under `parent` (a skill is loaded in full)."),
   },
   async execute(args, ctx) {
     const res = await bridge.call({

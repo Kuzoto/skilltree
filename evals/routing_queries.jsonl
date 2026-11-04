@@ -1,0 +1,68 @@
+{"query": "make sure my final answer is precise and properly terminated", "target": "final-answer-discipline", "kind": "in"}
+{"query": "limit how long I reason before giving the final answer", "target": "final-answer-discipline", "kind": "in"}
+{"query": "return the answer as a valid JSON object", "target": "json-output-format", "kind": "in"}
+{"query": "format output so a parser can read it", "target": "json-output-format", "kind": "in"}
+{"query": "validate a factual answer against up-to-date data with correct units", "target": "answer-validation", "kind": "in"}
+{"query": "ground my answer in current data before submitting", "target": "answer-validation", "kind": "in"}
+{"query": "cross-check a statistic I found on Wikipedia with another source", "target": "fact-verification", "kind": "in"}
+{"query": "confirm a date found in a news article is accurate", "target": "fact-verification", "kind": "in"}
+{"query": "check an approximate figure like 'over 10,000' before answering", "target": "factual-precision-checker", "kind": "in"}
+{"query": "verify numbers and statistics in my answer", "target": "factual-precision-checker", "kind": "in"}
+{"query": "verify a single numeric answer using several sources ranked by authority", "target": "numeric-fact-verification", "kind": "in"}
+{"query": "make sure a number I found is right using multiple searches", "target": "numeric-fact-verification", "kind": "in"}
+{"query": "the question assumes something that my evidence contradicts", "target": "false-premise-handling", "kind": "in"}
+{"query": "detect a false premise in the question", "target": "false-premise-handling", "kind": "in"}
+{"query": "sanity check the key claim before committing to an answer", "target": "pre-commitment-verification", "kind": "in"}
+{"query": "one plausibility check before emitting my answer", "target": "pre-commitment-verification", "kind": "in"}
+{"query": "compute the number of days between two dates", "target": "quantitative-verification", "kind": "in"}
+{"query": "find the largest or earliest item in a bounded set", "target": "quantitative-verification", "kind": "in"}
+{"query": "verify that a 'the most' or 'the first' claim is exhaustive", "target": "superlative-comparative-claim-verifier", "kind": "in"}
+{"query": "confirm a count of items is complete", "target": "superlative-comparative-claim-verifier", "kind": "in"}
+{"query": "answer a question with several constraints by searching and combining sources", "target": "enhanced-websearch-and-synthesis", "kind": "in"}
+{"query": "search multiple pages and synthesize an answer with citations", "target": "enhanced-websearch-and-synthesis", "kind": "in"}
+{"query": "I could not find the information, what else should I try before giving up", "target": "research-completion-checker", "kind": "in"}
+{"query": "keep searching when results are limited", "target": "research-completion-checker", "kind": "in"}
+{"query": "find the most recent information from official sources", "target": "search-up-to-date-facts", "kind": "in"}
+{"query": "look up current facts that may have changed recently", "target": "search-up-to-date-facts", "kind": "in"}
+{"query": "calculate year-over-year growth rate from a financial table", "target": "economic-math", "kind": "in"}
+{"query": "adjust a dollar amount for inflation", "target": "economic-math", "kind": "in"}
+{"query": "template for a python program that reads from stdin", "target": "coding-solution-structure", "kind": "in"}
+{"query": "structure a LeetCode class solution", "target": "coding-solution-structure", "kind": "in"}
+{"query": "make my competitive programming solution complete and runnable", "target": "competitive-programming-output-hygiene", "kind": "in"}
+{"query": "deliver python code inside a JSON envelope", "target": "competitive-programming-output-hygiene", "kind": "in"}
+{"query": "shortest path where edges can be reversed", "target": "graph-state-modeling", "kind": "in"}
+{"query": "BFS over a graph with extra state toggles", "target": "graph-state-modeling", "kind": "in"}
+{"query": "run my code on the sample test cases before submitting", "target": "code-execution-verification", "kind": "in"}
+{"query": "validate an algorithm implementation against provided tests", "target": "code-execution-verification", "kind": "in"}
+{"query": "write extra test cases for my solution", "target": "code-testing", "kind": "in"}
+{"query": "test code for edge cases", "target": "code-testing", "kind": "in"}
+{"query": "clade Ib mpox outbreak Asian countries", "target": null, "kind": "fact"}
+{"query": "who won the 2024 Nobel Prize in Chemistry", "target": null, "kind": "fact"}
+{"query": "population of Lagos 2023", "target": null, "kind": "fact"}
+{"query": "tallest building in Europe", "target": null, "kind": "fact"}
+{"query": "Taylor Swift Eras tour attendance", "target": null, "kind": "fact"}
+{"query": "current CEO of Boeing", "target": null, "kind": "fact"}
+{"query": "number of moons of Saturn", "target": null, "kind": "fact"}
+{"query": "when did the James Webb telescope launch", "target": null, "kind": "fact"}
+{"query": "GDP of Vietnam 2022", "target": null, "kind": "fact"}
+{"query": "highest scoring NBA game ever", "target": null, "kind": "fact"}
+{"query": "capital of Kazakhstan", "target": null, "kind": "fact"}
+{"query": "how many Oscars did Oppenheimer win", "target": null, "kind": "fact"}
+{"query": "latest iPhone release date", "target": null, "kind": "fact"}
+{"query": "world record 100m sprint", "target": null, "kind": "fact"}
+{"query": "members of the band Radiohead", "target": null, "kind": "fact"}
+{"query": "first woman to win a Fields Medal", "target": null, "kind": "fact"}
+{"query": "Paris 2024 olympics medal table", "target": null, "kind": "fact"}
+{"query": "length of the Danube river", "target": null, "kind": "fact"}
+{"query": "inflation rate Argentina 2023", "target": null, "kind": "fact"}
+{"query": "who directed Dune Part Two", "target": null, "kind": "fact"}
+{"query": "translate a document into French", "target": null, "kind": "ood"}
+{"query": "generate an image of a cat", "target": null, "kind": "ood"}
+{"query": "write a poem about autumn", "target": null, "kind": "ood"}
+{"query": "set up a Kubernetes cluster", "target": null, "kind": "ood"}
+{"query": "edit a photo to remove the background", "target": null, "kind": "ood"}
+{"query": "compose an email to my manager", "target": null, "kind": "ood"}
+{"query": "summarize a podcast episode", "target": null, "kind": "ood"}
+{"query": "plan a travel itinerary for Japan", "target": null, "kind": "ood"}
+{"query": "draw a UML diagram", "target": null, "kind": "ood"}
+{"query": "play chess", "target": null, "kind": "ood"}

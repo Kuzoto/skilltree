@@ -101,6 +101,9 @@
 #                (use with SEED_SKILLS=0 and MODE=eval-baseline[-test]).
 #   SKILLTREE_EMBED_DEPTH  layers 1..x reached only by embedding search (default 1)
 #   SKILLTREE_TOP_K        entry-layer matches per query (default 1)
+#   SKILLTREE_MIN_SCORE    no-match cutoff: a query whose best entry-layer cosine is below
+#                this gets "no matching skill" instead of the closest category
+#                (default: skilltree.navigator.DEFAULT_MIN_SCORE)
 #   SKILLTREE_NAMES        none (default) | top | all — node names in the tool description
 #                ("all" is the name-map ablation: the model can jump to leaves by name)
 #   SKILLTREE_EMBED_MODEL  sentence-transformers model (default BAAI/bge-base-en-v1.5)
@@ -248,7 +251,8 @@ if [ "${SKILL_MODE:-}" = tree ]; then
     export SKILLTREE_NAMES="${SKILLTREE_NAMES:-none}"
     export SKILLTREE_LOG="${SKILLTREE_LOG:-$RESULTS_DIR/skilltree-${MODE}-${SLURM_JOB_ID:-local}.jsonl}"
     kv "Skill tree" "$SKILLTREE_PATH"
-    kv "Tree search" "embed depth $SKILLTREE_EMBED_DEPTH, top-k $SKILLTREE_TOP_K, names $SKILLTREE_NAMES"
+    [ -n "${SKILLTREE_MIN_SCORE:-}" ] && export SKILLTREE_MIN_SCORE
+    kv "Tree search" "embed depth $SKILLTREE_EMBED_DEPTH, top-k $SKILLTREE_TOP_K, names $SKILLTREE_NAMES, min score ${SKILLTREE_MIN_SCORE:-default}"
     kv "Tree call log" "$SKILLTREE_LOG"
 fi
 export LCB_SANDBOX_BACKEND="${LCB_SANDBOX_BACKEND:-subprocess}"
