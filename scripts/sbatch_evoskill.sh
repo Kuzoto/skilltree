@@ -1,34 +1,37 @@
 #!/bin/bash
 #SBATCH --job-name=skilltree-evoskill
-#SBATCH --account=llms-lab
 #SBATCH --time=12:00:00
-#SBATCH --partition=normal_q
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=16G
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --output=job-outputs/evoskill/evoskill-%j.out
 #SBATCH --error=job-outputs/evoskill/evoskill-%j.err
+# No --account / --partition here: sbatch reads SBATCH_ACCOUNT / SBATCH_PARTITION from
+# the environment (~/.skillft-site.sh), and scripts/submit.sh passes them explicitly.
 
 # Run / evaluate EvoSkill on a benchmark with a model that is either
 #   (a) served by vLLM inside this job            -> set VLLM_MODEL
 #   (b) served by a running sbatch_vllm_server.sh -> set VLLM_SERVED (reads runs/vllm/<served>.node)
-#   (c) an API provider (ARC / OpenRouter / Together / ...) -> set MODEL="<provider>/<model>"
+#   (c) a paid API provider (OpenRouter / Together / ...) -> set MODEL="<provider>/<model>"
+# (a) and (b) are the defaults we use: they cost nothing. Nothing here falls back to (c).
 #
 # Submit through scripts/submit.sh (it sizes the allocation from VLLM_MODEL/VLLM_GPUS):
 #
-#   # SkillFT LoRA on gpt-oss-120b, EvoSkill loop on SealQA (4x L40S, in-job vLLM)
-#   BENCH=sealqa MODE=run VLLM_MODEL=/common/data/models/openai--gpt-oss-120b \
-#   LORA_ADAPTER=models/gpt-oss-120b-skill-lora/adapter LORA_NAME=skill-ft \
-#   RUN_NAME=skill-ft_sealqa_v1 scripts/submit.sh evoskill
+#   # Qwen3.5-9B + SkillFT LoRA, tree mode on SealQA (1 GPU, in-job vLLM)
+#   BENCH=sealqa MODE=eval-baseline-test SKILL_VAL_RATIO=0.3 SEED_SKILLS=0 \
+#   SKILL_MODE=tree SKILLTREE=trees/test-v1 \
+#   VLLM_MODEL=Qwen/Qwen3.5-9B VLLM_GPUS=1 VLLM_MAX_MODEL_LEN=65536 \
+#   LORA_ADAPTER=models/qwen3.5-9b-skill-v2-assistant-16k/adapter LORA_NAME=skill-ft-16k \
+#   RUN_NAME=ft16k_sealqa_tree scripts/submit.sh evoskill
 #
-#   # Base gpt-oss-120b baseline via ARC (CPU job), OfficeQA
-#   BENCH=officeqa MODE=run MODEL=arc/gpt-oss-120b RUN_NAME=gpt-oss-120b_officeqa_base_v1 \
-#   scripts/submit.sh evoskill
+#   # EvoSkill loop with gpt-oss-120b (4 GPUs = the whole per-user cap), then organize
+#   # its best skills into trees/<RUN_NAME> with the same served model
+#   BENCH=sealqa MODE=run VLLM_MODEL=openai/gpt-oss-120b VLLM_GPUS=4 ORGANIZE=1 \
+#   RUN_NAME=gpt-oss-120b_sealqa_v1 scripts/submit.sh evoskill
 #
-#   # Evaluate the best evolved skills of an existing run on the held-out test split
-#   BENCH=livecodebench MODE=eval-test RUN_NAME=skill-ft_livecodebench_v1 \
-#   VLLM_MODEL=/common/data/models/openai--gpt-oss-120b LORA_ADAPTER=... scripts/submit.sh evoskill
+#   # CPU-only client of a server started with `scripts/submit.sh vllm Qwen/Qwen3.5-9B qwen3.5-9b`
+#   BENCH=sealqa MODE=eval-baseline-test VLLM_SERVED=qwen3.5-9b scripts/submit.sh evoskill
 #
 # Env:
 #   BENCH        sealqa | seal-hard | seal-hard-aligned | longseal | officeqa | livecodebench |
@@ -104,9 +107,14 @@
 #   ORGANIZE=1   after a successful MODE=run, build a skill tree from the run's best
 #                program with `skilltree organize` into ORGANIZE_OUT (default
 #                trees/<RUN_NAME>). ORGANIZE_ARGS is appended (e.g. "--max-children 4").
-#                Uses ORGANIZER_MODEL / ORGANIZER_BASE_URL / ORGANIZER_API_KEY, else ARC.
+#                The organizer names categories with the SAME vLLM-served model the run
+#                used (it runs before the in-job server is stopped). Set ORGANIZER_MODEL
+#                to another model on that server (e.g. the base SERVED_NAME instead of
+#                the LoRA), or ORGANIZER_BASE_URL (+ ORGANIZER_API_KEY) for a different
+#                endpoint. A run on a paid API skips organizing unless ORGANIZER_BASE_URL
+#                is set — the organizer never calls a paid API by default.
 #   EXTRA_ARGS   appended to the evoskill command (e.g. "--verbose", "--continue", "--quiet")
-#   LCB_SANDBOX_BACKEND  livecodebench code executor (default: subprocess — no Docker on ARC)
+#   LCB_SANDBOX_BACKEND  livecodebench code executor (default: subprocess — no Docker in jobs)
 #   EVOSKILL_DEBUG_DIR   optional harness debug dump dir
 #
 # Outputs: results/evoskill/<RUN_NAME>/<mode>-<jobid>.log (+ report .md copied from .evoskill/reports)
@@ -156,7 +164,9 @@ elif [ -n "$VLLM_BASE_URL" ] || [ -n "$VLLM_SERVED" ]; then
     [ -n "$VLLM_BASE_URL" ] || VLLM_BASE_URL="$(skilltree_vllm_read_nodefile "$VLLM_SERVED")"
     MODEL="vllm-local/$VLLM_SERVED"; MODEL_TAG="$VLLM_SERVED"
 else
-    [ -n "$MODEL" ] || die "set MODEL=<provider>/<model> (e.g. arc/gpt-oss-120b) or VLLM_MODEL=<path>"
+    [ -n "$MODEL" ] || die "no model: set VLLM_MODEL=<HF id or path> (serve in this job, e.g. Qwen/Qwen3.5-9B)
+  or VLLM_SERVED=<name> (reuse a scripts/submit.sh vllm server). MODEL=<provider>/<model>
+  selects a paid API provider and is never assumed."
     MODEL_TAG="$(skilltree_model_tag "$MODEL")"
 fi
 RUN_NAME="${RUN_NAME:-${MODEL_TAG}_${BENCH}_v1}"
@@ -193,7 +203,7 @@ echo
 
 # ── Provider preflight ───────────────────────────────────────────────────────
 case "$MODEL" in
-    arc/*|arc2/*|arc3/*) skilltree_arc_check "$(case "$MODEL" in arc2/*) echo ARC_LLM_API_KEY2;; arc3/*) echo ARC_LLM_API_KEY_SETH;; *) echo ARC_LLM_API_KEY;; esac)" ;;
+    arc/*|arc2/*|arc3/*) die "ARC providers (llm-api.arc.vt.edu) are unreachable from Frances; serve the model with VLLM_MODEL" ;;
     openrouter/*) require_env OPENROUTER_API_KEY ;;
     togetherai/*) require_env TOGETHER_AI_API_KEY ;;
     togetherai2/*) require_env TOGETHER_AI_API_KEY2 ;;
@@ -402,13 +412,27 @@ fi
 if [ "${ORGANIZE:-0}" = 1 ] && [ "$MODE" = run ] && [ "$RC" = 0 ]; then
     ORGANIZE_OUT="${ORGANIZE_OUT:-$SKILLTREE_DIR/trees/$RUN_NAME}"
     echo
-    echo "Organizing skills of $RUN_DIR -> $ORGANIZE_OUT"
     # shellcheck disable=SC2206
     ORG_EXTRA=(${ORGANIZE_ARGS:-})
-    "$SKILLTREE_DIR/.venv/bin/skilltree" organize --run "$RUN_DIR" --out "$ORGANIZE_OUT" --force \
-        "${ORG_EXTRA[@]}" 2>&1 | tee -a "$LOG" \
-        && "$SKILLTREE_DIR/.venv/bin/skilltree" show "$ORGANIZE_OUT" | tee -a "$LOG" \
-        || echo "WARNING: organizer failed (run results are unaffected)"
+    ORG_ENDPOINT=()
+    if [ -n "${ORGANIZER_BASE_URL:-}" ]; then
+        :   # explicit organizer endpoint; organize.py reads ORGANIZER_* itself
+    elif [[ "$MODEL" == vllm-local/* ]] && [ -n "$VLLM_BASE_URL" ]; then
+        # Same server and model as the run. The EXIT trap stops the in-job vLLM only
+        # after this block, so the server is still up here.
+        ORG_ENDPOINT=(--base-url "$VLLM_BASE_URL" --model "${ORGANIZER_MODEL:-${MODEL#vllm-local/}}")
+    else
+        ORG_SKIP="run used $MODEL (not vLLM) and ORGANIZER_BASE_URL is unset — not calling a paid API"
+    fi
+    if [ -n "${ORG_SKIP:-}" ]; then
+        echo "WARNING: skipping organizer: $ORG_SKIP" | tee -a "$LOG"
+    else
+        echo "Organizing skills of $RUN_DIR -> $ORGANIZE_OUT"
+        "$SKILLTREE_DIR/.venv/bin/skilltree" organize --run "$RUN_DIR" --out "$ORGANIZE_OUT" --force \
+            "${ORG_ENDPOINT[@]}" "${ORG_EXTRA[@]}" 2>&1 | tee -a "$LOG" \
+            && "$SKILLTREE_DIR/.venv/bin/skilltree" show "$ORGANIZE_OUT" | tee -a "$LOG" \
+            || echo "WARNING: organizer failed (run results are unaffected)"
+    fi
 fi
 
 # Skill-invocation summary over the per-question traces

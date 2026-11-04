@@ -1,35 +1,36 @@
 #!/bin/bash
 #SBATCH --job-name=skilltree-vllm
-#SBATCH --account=llms-lab
 #SBATCH --time=12:00:00
-#SBATCH --partition=l40s_normal_q
-#SBATCH --gres=gpu:l40s:4
+#SBATCH --gres=gpu:4
 #SBATCH --cpus-per-task=32
 #SBATCH --mem=128G
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --output=job-outputs/vllm/vllm-%j.out
 #SBATCH --error=job-outputs/vllm/vllm-%j.err
+# No --account or --partition here on purpose: both are site-specific and come
+# from SBATCH_ACCOUNT / SBATCH_PARTITION, which sbatch reads from the environment
+# (set in ~/.skillft-site.sh, and passed explicitly by scripts/submit.sh).
 
 # Standalone, long-lived vLLM server (OpenAI-compatible) that OTHER jobs connect to.
 # Writes runs/vllm/<served>.node = "host:port" so clients can discover the endpoint:
 #
-#   scripts/submit.sh vllm  /common/data/models/openai--gpt-oss-120b gpt-oss-120b
-#   LORA_ADAPTER=models/gpt-oss-120b-skill-lora/adapter LORA_NAME=skill-ft \
-#     scripts/submit.sh vllm /common/data/models/openai--gpt-oss-120b gpt-oss-120b
 #   VLLM_GPUS=1 scripts/submit.sh vllm Qwen/Qwen3.5-9B qwen3.5-9b
+#   VLLM_GPUS=1 LORA_ADAPTER=models/qwen3.5-9b-skill-v2-assistant-16k/adapter LORA_NAME=skill-ft-16k \
+#     scripts/submit.sh vllm Qwen/Qwen3.5-9B qwen3.5-9b
+#   VLLM_GPUS=4 scripts/submit.sh vllm openai/gpt-oss-120b gpt-oss-120b   # whole per-user GPU cap
 #
-# Then, from a client job:  VLLM_BASE_URL=$(cat runs/vllm/gpt-oss-120b.node) ...
-# (sbatch_evoskill.sh / sbatch_skillopt.sh read the node file automatically when
-#  VLLM_SERVED=<served> is set and VLLM_MODEL is not.)
+# Then, from a CPU-only client job:  VLLM_SERVED=qwen3.5-9b scripts/submit.sh evoskill
+# (sbatch_evoskill.sh reads runs/vllm/<served>.node when VLLM_SERVED is set and
+#  VLLM_MODEL is not), or the organizer:  skilltree organize --served qwen3.5-9b ...
 #
 # Args:  $1 model path or HF id   $2 served name (default: basename)   $3 port (default: random)
 # Env:   VLLM_TP (default: #GPUs in the allocation)  VLLM_MAX_MODEL_LEN (32768)
 #        LORA_ADAPTER (dir)  LORA_NAME (skill-ft)  TOOL_PARSER / REASONING_PARSER
 #        VLLM_GPU_UTIL (0.90)  VLLM_EXTRA_ARGS  VLLM_CONTAINER (default: newest .sif)
 #
-# Prefer running the server inside the SAME job as the client (sbatch_evoskill.sh /
-# sbatch_skillopt.sh with VLLM_MODEL=...) — a shared server that dies mid-run strands
+# Prefer running the server inside the SAME job as the client (sbatch_evoskill.sh
+# with VLLM_MODEL=...) — a shared server that dies mid-run strands
 # every client. Use this script when several short jobs need one big model.
 
 set -uo pipefail
@@ -53,7 +54,7 @@ PORT="${3:-$(skilltree_free_port)}"
 NGPU="$(nvidia-smi -L 2>/dev/null | wc -l)"
 VLLM_TP="${VLLM_TP:-${NGPU:-1}}"
 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-32768}"
-LORA_ADAPTER="${LORA_ADAPTER:-}"
+LORA_ADAPTER="$(skilltree_resolve_adapter "${LORA_ADAPTER:-}")"
 LORA_NAME="${LORA_NAME:-skill-ft}"
 
 mkdir -p job-outputs/vllm

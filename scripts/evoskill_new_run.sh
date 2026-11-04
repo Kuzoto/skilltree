@@ -12,7 +12,7 @@
 #
 #   BENCH   sealqa | seal-hard | seal-hard-aligned | longseal | officeqa | officeqa-skillopt | livecodebench |
 #           livemathematicianbench (lmb; closed-book: web tools denied)
-#   MODEL   "<provider>/<model>" for opencode.json (vllm-local/skill-ft, arc/gpt-oss-120b, ...)
+#   MODEL   "<provider>/<model>" for opencode.json (vllm-local/skill-ft, openrouter/<model>, ...)
 #   HARNESS opencode (default) | codex | claude
 #
 # Env knobs: ITERATIONS(20) FRONTIER(3) CONCURRENCY(4) NO_IMPROVEMENT(5) FAILURE_SAMPLES(3)

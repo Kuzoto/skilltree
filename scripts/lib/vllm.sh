@@ -4,7 +4,7 @@
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/vllm.sh"
 #
 # Functions:
-#   skilltree_vllm_container            -> echo newest /common/containers/vllm/*.sif (or $VLLM_CONTAINER)
+#   skilltree_vllm_container            -> echo newest $SKILLFT_CONTAINERS/*.sif (or $VLLM_CONTAINER)
 #   skilltree_vllm_family_defaults MODEL -> set TOOL_PARSER / REASONING_PARSER / VLLM_FAMILY_ARGS
 #                                        for the model family unless already set
 #   skilltree_vllm_start MODEL SERVED PORT [TP] [MAXLEN] [LORA_ADAPTER] [LORA_NAME]
@@ -22,18 +22,31 @@
 VLLM_PIDS=()
 
 skilltree_vllm_module() {
-    module reset >/dev/null 2>&1 || true
-    module load apptainer/1.4.0 >/dev/null 2>&1 || module load vLLM >/dev/null 2>&1 || true
-    command -v apptainer >/dev/null 2>&1 || die "apptainer not available (module load apptainer/1.4.0 failed)"
+    # ARC ships apptainer as a module; Frances has it on PATH inside a job and
+    # not at all on the login node. Try the modules, then check for the binary.
+    if command -v module >/dev/null 2>&1; then
+        module reset >/dev/null 2>&1 || true
+        module load apptainer/1.4.0 >/dev/null 2>&1 || module load vLLM >/dev/null 2>&1 || true
+    fi
+    command -v apptainer >/dev/null 2>&1 || die "apptainer not found on $(hostname).
+  On Frances apptainer exists on the compute nodes only, so this has to run in a
+  job: sbatch scripts/<this-script>.sh (or srun). There is no apptainer module."
 }
 
+# Newest vLLM .sif: our own build dir first, then ARC's shared container trees.
 skilltree_vllm_container() {
-    local c="${VLLM_CONTAINER:-}"
+    local c="${VLLM_CONTAINER:-}" d
     if [ -z "$c" ]; then
-        c="$(ls -t /common/containers/vllm/vllm-openai-*.sif 2>/dev/null | head -1)"
+        for d in "${SKILLFT_CONTAINERS:-}" /common/containers/vllm /common/containers; do
+            [ -n "$d" ] && [ -d "$d" ] || continue
+            c="$(ls -t "$d"/vllm-openai-*.sif 2>/dev/null | head -1)"
+            [ -n "$c" ] && break
+        done
     fi
-    [ -z "$c" ] && c="$(ls -t /common/containers/vllm-openai-*.sif 2>/dev/null | head -1)"
-    [ -n "$c" ] && [ -f "$c" ] || die "no vLLM container found under /common/containers"
+    [ -n "$c" ] && [ -f "$c" ] || die "no vLLM container found.
+  Looked in: ${SKILLFT_CONTAINERS:-(unset)}, /common/containers/vllm, /common/containers
+  Build one with: sbatch scripts/sbatch_build_vllm_sif.sh
+  Or point VLLM_CONTAINER at an existing .sif."
     echo "$c"
 }
 
@@ -106,6 +119,7 @@ skilltree_vllm_start() {
     fi
     args+=("${VLLM_FAMILY_ARGS[@]}")
     if [ -n "$lora_adapter" ]; then
+        lora_adapter="$(skilltree_resolve_adapter "$lora_adapter")"
         [ -d "$lora_adapter" ] || die "LoRA adapter dir not found: $lora_adapter"
         lora_adapter="$(cd "$lora_adapter" && pwd)"
         args+=(--enable-lora --max-lora-rank "${VLLM_MAX_LORA_RANK:-64}"
@@ -117,14 +131,21 @@ skilltree_vllm_start() {
     echo "  vLLM: $container"
     echo "  vllm serve ${args[*]}"
 
-    local binds=(--bind /common/data/models --bind /tmp --bind /projects --bind "$HOME")
-    [ -d /scratch ] && binds+=(--bind /scratch)
-    [ -d /localscratch ] && binds+=(--bind /localscratch)
+    # apptainer aborts when a --bind source does not exist, and these differ per
+    # site: /common and /projects are ARC's, the Turbo root is Frances'. Bind
+    # whatever is actually present.
+    local binds=(--bind /tmp --bind "$HOME") d
+    for d in /common/data/models /projects /scratch /localscratch \
+             "$(skilltree_turbo_root)" "$SKILLFT_SCRATCH"; do
+        [ -n "$d" ] && [ -d "$d" ] || continue
+        case " ${binds[*]} " in *" $d "*) continue ;; esac
+        binds+=(--bind "$d")
+    done
 
     apptainer exec --nv --cleanenv --containall "${binds[@]}" --ipc \
         --pwd "$PWD" \
-        --bind "$JOB_CACHE/torch_compile_cache":"$HOME/.cache/vllm/torch_compile_cache" \
         --env TMPDIR=/tmp --env HF_HOME="$HF_HOME" --env XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+        --env VLLM_CACHE_ROOT="${VLLM_CACHE_ROOT:-$JOB_CACHE/vllm}" \
         --env TORCH_HOME="$TORCH_HOME" --env TORCHINDUCTOR_CACHE_DIR="$TORCHINDUCTOR_CACHE_DIR" \
         ${CUDA_VISIBLE_DEVICES:+--env CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES"} \
         "$container" vllm serve "${args[@]}" &

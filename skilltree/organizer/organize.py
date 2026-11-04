@@ -14,9 +14,19 @@ Pipeline (top-down, one split per internal node):
   5. Recurse into each category, then write the tree: NODE.md per category, each
      skill copied unchanged. organizer.json records sources, parameters and moves.
 
-LLM endpoint: any OpenAI-compatible API. --base-url / --api-key / --model default to
-ORGANIZER_BASE_URL / ORGANIZER_API_KEY / ORGANIZER_MODEL, then ARC (ARC_LLM_BASE_URL,
-ARC_LLM_API_KEY, gpt-oss-120b). --no-llm names categories mechanically (for tests).
+LLM endpoint (any OpenAI-compatible server). Defaults to a local vLLM server, never to
+a paid API. The first match wins:
+  1. --base-url                      (explicit endpoint)
+  2. ORGANIZER_BASE_URL              (a different organizer on purpose; a paid API
+                                      needs ORGANIZER_API_KEY / --api-key as well)
+  3. --served NAME                   (a server started by `scripts/submit.sh vllm`,
+                                      found through runs/vllm/NAME.node)
+  4. VLLM_BASE_URL                   (the server the EvoSkill job used; sbatch_evoskill.sh
+                                      sets it, and passes the run's served model)
+Model: --model, ORGANIZER_MODEL, the --served name, VLLM_SERVED, else the first model the
+server lists at /v1/models. API key: --api-key, ORGANIZER_API_KEY, else "EMPTY" (vLLM
+does not check it). With no endpoint at all the organizer stops with an error instead
+of guessing. --no-llm names categories mechanically (for tests).
 """
 
 from __future__ import annotations
@@ -202,6 +212,52 @@ class Namer:
         return cats, moves
 
 
+def _repo_root() -> Path:
+    return Path(os.environ.get("SKILLTREE_DIR") or Path(__file__).resolve().parents[2])
+
+
+def _served_url(served: str) -> str:
+    node = _repo_root() / "runs" / "vllm" / f"{served}.node"
+    if not node.is_file():
+        raise ValueError(f"--served {served}: {node} not found (is the vLLM server job running?)")
+    return f"http://{node.read_text().strip()}/v1"
+
+
+def _listed_model(base_url: str, api_key: str) -> str:
+    from openai import OpenAI
+
+    try:
+        models = [m.id for m in OpenAI(base_url=base_url, api_key=api_key).models.list()]
+    except Exception as e:  # noqa: BLE001 - surface any connection problem as a usage error
+        raise ValueError(f"cannot list models at {base_url}: {e}") from e
+    if not models:
+        raise ValueError(f"{base_url} serves no models")
+    return models[0]
+
+
+def resolve_endpoint(args) -> dict:
+    """Pick the namer endpoint: explicit choice first, then the local vLLM server.
+    Never falls back to a paid API."""
+    env = os.environ
+    if args.base_url:
+        base_url, source = args.base_url, "--base-url"
+    elif env.get("ORGANIZER_BASE_URL"):
+        base_url, source = env["ORGANIZER_BASE_URL"], "ORGANIZER_BASE_URL"
+    elif args.served:
+        base_url, source = _served_url(args.served), f"--served {args.served}"
+    elif env.get("VLLM_BASE_URL"):
+        base_url, source = env["VLLM_BASE_URL"], "VLLM_BASE_URL"
+    else:
+        raise ValueError(
+            "no LLM endpoint for naming categories. Use the vLLM server EvoSkill ran on "
+            "(--served NAME or VLLM_BASE_URL), pick another with --base-url / "
+            "ORGANIZER_BASE_URL, or pass --no-llm.")
+    api_key = args.api_key or env.get("ORGANIZER_API_KEY") or "EMPTY"
+    model = (args.model or env.get("ORGANIZER_MODEL") or args.served or env.get("VLLM_SERVED")
+             or _listed_model(base_url, api_key))
+    return {"base_url": base_url, "model": model, "api_key": api_key, "source": source}
+
+
 def _mechanical_names(clusters: list[list[Skill]]) -> list[dict]:
     return [{"name": f"group-{i}-{c[0].name}",
              "description": "Skills for: " + "; ".join(s.description[:80] for s in c[:3])}
@@ -280,16 +336,23 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--exclude", default=",".join(DEFAULT_EXCLUDE),
                     help="comma list of skill names to leave out")
     ap.add_argument("--no-llm", action="store_true")
-    ap.add_argument("--model", default=os.environ.get("ORGANIZER_MODEL", "gpt-oss-120b"))
-    ap.add_argument("--base-url", default=os.environ.get("ORGANIZER_BASE_URL")
-                    or os.environ.get("ARC_LLM_BASE_URL", "https://llm-api.arc.vt.edu/api/v1"))
-    ap.add_argument("--api-key", default=os.environ.get("ORGANIZER_API_KEY")
-                    or os.environ.get("ARC_LLM_API_KEY"))
+    ap.add_argument("--base-url", help="OpenAI-compatible endpoint (default: see LLM endpoint above)")
+    ap.add_argument("--served", help="served name of a `scripts/submit.sh vllm` server "
+                    "(endpoint read from runs/vllm/<NAME>.node)")
+    ap.add_argument("--model", help="model name on the endpoint")
+    ap.add_argument("--api-key", help="API key (default ORGANIZER_API_KEY, else EMPTY)")
     ap.add_argument("--force", action="store_true", help="replace --out if it exists")
     args = ap.parse_args(argv)
 
     if not args.run and not args.skills_dir:
         ap.error("give at least one --run or --skills-dir")
+    endpoint = None
+    if not args.no_llm:
+        try:
+            endpoint = resolve_endpoint(args)
+        except ValueError as e:
+            ap.error(str(e))
+        print(f"namer: {endpoint['model']} @ {endpoint['base_url']} ({endpoint['source']})")
     if args.out.exists():
         if not args.force:
             ap.error(f"{args.out} exists (use --force to replace it)")
@@ -322,7 +385,8 @@ def main(argv: list[str] | None = None) -> None:
         for s, v in zip(skills, vecs):
             s.vec = v
 
-        namer = None if args.no_llm else Namer(args.model, args.base_url, args.api_key or "EMPTY")
+        namer = None if endpoint is None else Namer(endpoint["model"], endpoint["base_url"],
+                                                     endpoint["api_key"])
         root = Group("root", "Skill library organized from: "
                      + ", ".join(Path(s.get("run") or s.get("skills_dir")).name for s in sources), skills)
         log: list[dict] = []
@@ -334,7 +398,8 @@ def main(argv: list[str] | None = None) -> None:
         "sources": sources,
         "max_children": args.max_children,
         "embed_model": embedder.model_name,
-        "namer": None if namer is None else {"model": args.model, "base_url": args.base_url},
+        "namer": None if endpoint is None else
+                 {k: endpoint[k] for k in ("model", "base_url", "source")},
         "log": log,
     }, indent=2) + "\n")
     print(f"wrote {args.out}")

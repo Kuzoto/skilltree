@@ -1,16 +1,16 @@
 #!/bin/bash
 # Start a vLLM server on the Colab GPU, in the background, for colab/run_eval.sh to use.
-# Replaces scripts/sbatch_vllm_server.sh, which needs Slurm and ARC's apptainer containers.
+# Replaces scripts/sbatch_vllm_server.sh, which needs Slurm and an apptainer vLLM image.
 #
 #   bash colab/serve_vllm.sh Qwen/Qwen3.5-9B qwen3.5-9b      # start, wait until ready
 #   bash colab/serve_vllm.sh stop qwen3.5-9b                  # stop it
 #
 # Then: VLLM_SERVED=qwen3.5-9b bash colab/run_eval.sh
 #
-# Writes runs/vllm/<served>.node ("localhost:port", read by the eval script like on ARC),
+# Writes runs/vllm/<served>.node ("localhost:port", read by the eval script like on the cluster),
 # runs/vllm/<served>.maxlen, .pid and .log. vLLM is installed into colab/.vllm-venv on
 # first use (several GB, a few minutes). Tool-call / reasoning parsers per model family
-# come from scripts/lib/vllm.sh, the same as on ARC.
+# come from scripts/lib/vllm.sh, the same as on the cluster.
 #
 # Env: VLLM_MAX_MODEL_LEN (32768)  VLLM_PORT (8000)  VLLM_GPU_UTIL (0.90)  VLLM_EXTRA_ARGS
 #      TOOL_PARSER / REASONING_PARSER / QWEN_THINKING  VLLM_VERSION (pip spec, default latest)

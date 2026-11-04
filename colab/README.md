@@ -1,24 +1,26 @@
 # Running SkillTree on Colab
 
-These scripts run the same EvoSkill jobs as `scripts/submit.sh` on ARC, without Slurm:
+These scripts run the same EvoSkill jobs as `scripts/submit.sh` on the Frances cluster,
+without Slurm. The default model source is a vLLM server on the Colab GPU, which costs
+nothing; API providers are optional and paid.
 
-| ARC | Colab |
+| Frances | Colab |
 |---|---|
 | `scripts/submit.sh evoskill` | `bash colab/run_eval.sh` (same env knobs, runs in the foreground) |
 | `scripts/submit.sh vllm ...` / `VLLM_MODEL=...` | `bash colab/serve_vllm.sh <model> <served>`, then `VLLM_SERVED=<served>` |
-| ARC LLM API (`arc/...`) | an API provider from `external/EvoSkill/opencode.json` (`openrouter/...`, `togetherai/...`), key in `.env` |
+| (optional, paid) `MODEL=openrouter/...` | the same: an API provider from `external/EvoSkill/opencode.json`, key in `.env` |
 
 ## What you need
 
-- **A GPU runtime** if you serve the model yourself. Qwen3.5-9B needs an A100, or an L4
-  with a shorter context (`VLLM_MAX_MODEL_LEN=16384`). A T4 can't hold it. API-model
-  runs work on a CPU runtime.
+- **A GPU runtime** to serve the model. Qwen3.5-9B needs an A100, or an L4 with a
+  shorter context (`VLLM_MAX_MODEL_LEN=16384`). A T4 can't hold it. (Only paid
+  API-model runs work on a CPU runtime.)
 - **The benchmark data** in Google Drive, by default under `MyDrive/skilltree-data/`:
   `.dataset/` (EvoSkill CSVs, e.g. `seal-hard-aligned.csv`) and, for OfficeQA only,
   `data_directories/`. Ask for a copy. The data is not in git.
-- **`SkillTree/.env`** with your keys: `OPENROUTER_API_KEY` / `TOGETHER_AI_API_KEY` for
-  API models, and `SERPER_API_KEY` for `SEARCH=serper` (without it, search falls back to
-  DuckDuckGo).
+- **`SkillTree/.env`** (optional): `SERPER_API_KEY` for `SEARCH=serper` (without it,
+  search falls back to DuckDuckGo), and `OPENROUTER_API_KEY` / `TOGETHER_AI_API_KEY` only
+  if you choose a paid API model.
 
 ## Notebook cells
 
@@ -46,7 +48,7 @@ cp /content/drive/MyDrive/skilltree-data/.env SkillTree/.env    # if you keep it
 bash SkillTree/colab/setup.sh
 ```
 
-Optional, to serve a model on the Colab GPU (the first run installs vLLM, which takes a few minutes):
+Serve the model on the Colab GPU (the first run installs vLLM, which takes a few minutes):
 
 ```bash
 %%bash
@@ -54,15 +56,19 @@ cd /content/SkillTree
 VLLM_MAX_MODEL_LEN=32768 bash colab/serve_vllm.sh Qwen/Qwen3.5-9B qwen3.5-9b
 ```
 
-Evaluate in tree mode, then the flat-tool and injection baselines on the same items:
+Evaluate in tree mode, then the flat-tool and injection baselines on the same items.
+`MODE=eval-baseline-test` with `SKILL_VAL_RATIO=0.3` scores the dataset's `val` split
+and never reads `test`, which stays held out for the final benchmark:
 
 ```bash
 %%bash
 cd /content/SkillTree
-COMMON="BENCH=seal-hard-aligned MODE=eval-baseline SEED_SKILLS=0 SKILL_SCOPE=none \
+COMMON="BENCH=seal-hard-aligned MODE=eval-baseline-test SKILL_VAL_RATIO=0.3 SEED_SKILLS=0 SKILL_SCOPE=none \
   SEARCH=serper DISABLE_TOOLS=question CONCURRENCY=2 TIMEOUT_SECONDS=1800 TOOL_TURN_LIMIT=50 \
   VLLM_SERVED=qwen3.5-9b RESULTS_TO=/content/drive/MyDrive/skilltree-results"
 env $COMMON SKILL_MODE=tree SKILLTREE=trees/test-v1 RUN_NAME=qwen3.5-9b_sealhard_tree_v1 bash colab/run_eval.sh
+env $COMMON SKILL_MODE=tool SKILLS_FROM_TREE=trees/test-v1 RUN_NAME=qwen3.5-9b_sealhard_tool_v1 bash colab/run_eval.sh
+env $COMMON SKILL_MODE=inject SKILLS_FROM_TREE=trees/test-v1 RUN_NAME=qwen3.5-9b_sealhard_inject_v1 bash colab/run_eval.sh
 ```
 
 `RESULTS_TO` copies `results/` to Drive when the job ends. Colab deletes everything

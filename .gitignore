@@ -22,3 +22,6 @@ runs/
 # Trees built by the organizer; the hand-built test tree is tracked
 trees/*
 !trees/test-v1/
+
+# Papers
+papers/

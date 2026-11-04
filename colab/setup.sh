@@ -12,13 +12,13 @@
 #   DATA_DIR          folder holding the EvoSkill data (default /content/drive/MyDrive/skilltree-data):
 #                       $DATA_DIR/.dataset/          benchmark CSVs (seal-0.csv, seal-hard-aligned.csv, ...)
 #                       $DATA_DIR/data_directories/  OfficeQA corpus (only for officeqa benches)
-#   OPENCODE_VERSION  opencode CLI version (default 1.3.3, what EvoSkill was tested with)
+#   OPENCODE_VERSION  opencode CLI version (default 1.19.5, the version on Frances; 1.3.3 also works)
 
 set -euo pipefail
 SKILLTREE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EVOSKILL_DIR="$SKILLTREE_DIR/external/EvoSkill"
 DATA_DIR="${DATA_DIR:-/content/drive/MyDrive/skilltree-data}"
-OPENCODE_VERSION="${OPENCODE_VERSION:-1.3.3}"
+OPENCODE_VERSION="${OPENCODE_VERSION:-1.19.5}"
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 
 step() { echo; echo "== $*"; }
@@ -64,7 +64,7 @@ if [ -f "$SKILLTREE_DIR/.env" ]; then
     grep -oE '^[A-Z_][A-Z0-9_]*=' "$SKILLTREE_DIR/.env" | tr -d '=' | sed 's/^/  set: /'
 else
     echo "  no $SKILLTREE_DIR/.env yet. Create it with the keys you will use, e.g.:"
-    echo "    OPENROUTER_API_KEY=...    # models via openrouter/<model>"
+    echo "    OPENROUTER_API_KEY=...    # optional, paid: models via openrouter/<model>"
     echo "    TOGETHER_AI_API_KEY=...   # models via togetherai/<model>"
     echo "    SERPER_API_KEY=...        # web search for SEARCH=serper (else DuckDuckGo)"
 fi
