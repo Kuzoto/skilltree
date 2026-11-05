@@ -43,7 +43,7 @@ to one.
 | | Version | Notes |
 |---|---|---|
 | Cluster | U-M CSE **Frances** (Slurm) | account `poesia`, partition `pdefault`, untyped `--gres=gpu:N`, at most 4 GPUs per user. Colab works too: `colab/README.md` |
-| `opencode` CLI | 1.19.5 on Frances; EvoSkill was built against **1.3.3** | EvoSkill's harness. **Known issue (2026-11-04):** EvoSkill evals under 1.19.5 fail with `400 Bad Request` from `POST /session/<id>/message` after the model has run (jobs 4988, 5020); the skilltree tool itself works on both versions. `curl -fsSL https://opencode.ai/install \| bash -s -- --version 1.19.5` installs to `~/.opencode/bin` |
+| `opencode` CLI | **1.3.3** | EvoSkill's harness; EvoSkill was built against 1.3.3. Do not use 1.19.5: EvoSkill evals under it fail with `400 Bad Request` from `POST /session/<id>/message` after the model has run (jobs 4988, 5020, 2026-11-04). `curl -fsSL https://opencode.ai/install \| bash -s -- --version 1.3.3` installs to `~/.opencode/bin`; check with `opencode --version` |
 | `uv` | 0.13+ | builds both venvs |
 | Python | 3.12 (SkillTree needs ≥3.11, EvoSkill ≥3.12) | `uv` fetches it if missing |
 | `git` | with submodule support | `external/EvoSkill` is a submodule |
@@ -219,9 +219,10 @@ To rebuild the hand-organized test tree: `.venv/bin/python scripts/build_test_tr
 
 ## Status / known limitations
 
-- The opencode bridge is verified on opencode 1.19.5 (Frances) and 1.3.3. It was run
+- Use opencode 1.3.3. The skilltree tool itself works on both 1.3.3 and 1.19.5 (run
   directly with `opencode debug agent build --tool skilltree`, and end to end with
-  `opencode run`. A full EvoSkill eval in tree mode has not finished yet.
+  `opencode run`), but EvoSkill evals under 1.19.5 fail with a 400 from opencode. A full
+  EvoSkill eval in tree mode has not finished yet.
 - Small models rarely call the tool on their own (the same holds for the flat Skill
   tool); the SkillFT LoRAs are the current lever.
 - At x=1 the four top categories are broad, and one test query ("verify that a count or
