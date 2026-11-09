@@ -24,7 +24,7 @@ for model in ${MODELS:-base ft16k}; do
         skills=(SKILLS_FROM_TREE="$TREE")
         [ "$mode" = tree ] && skills=(SKILLTREE="$TREE")
         env BENCH=seal-hard-aligned MODE=eval-baseline-test SKILL_VAL_RATIO="${SKILL_VAL_RATIO:-0.3}" \
-            SKILL_MODE="$mode" "${skills[@]}" SEED_SKILLS=0 SKILL_SCOPE=none \
+            SKILL_MODE="$mode" "${skills[@]}" SEED_SKILLS=0 SKILL_SCOPE="${SKILL_SCOPE:-project}" \
             SEARCH="${SEARCH:-serper}" DISABLE_TOOLS="${DISABLE_TOOLS-question}" \
             VLLM_MODEL=Qwen/Qwen3.5-9B "${lora[@]}" \
             VLLM_GPUS=1 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-131072}" \

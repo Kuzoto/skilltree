@@ -133,7 +133,7 @@ benchmark.
 
 ```bash
 # Qwen3.5-9B served by vLLM inside the job (1 GPU), tree mode over the test tree
-BENCH=seal-hard-aligned MODE=eval-baseline-test SKILL_VAL_RATIO=0.3 SEED_SKILLS=0 SKILL_SCOPE=none \
+BENCH=seal-hard-aligned MODE=eval-baseline-test SKILL_VAL_RATIO=0.3 SEED_SKILLS=0 SKILL_SCOPE=project \
 SKILL_MODE=tree SKILLTREE=trees/test-v1 \
 VLLM_MODEL=Qwen/Qwen3.5-9B VLLM_GPUS=1 VLLM_MAX_MODEL_LEN=131072 \
 RUN_NAME=qwen3.5-9b_sealhard_tree_v1 scripts/submit.sh evoskill

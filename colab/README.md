@@ -63,7 +63,7 @@ and never reads `test`, which stays held out for the final benchmark:
 ```bash
 %%bash
 cd /content/SkillTree
-COMMON="BENCH=seal-hard-aligned MODE=eval-baseline-test SKILL_VAL_RATIO=0.3 SEED_SKILLS=0 SKILL_SCOPE=none \
+COMMON="BENCH=seal-hard-aligned MODE=eval-baseline-test SKILL_VAL_RATIO=0.3 SEED_SKILLS=0 SKILL_SCOPE=project \
   SEARCH=serper DISABLE_TOOLS=question CONCURRENCY=2 TIMEOUT_SECONDS=1800 TOOL_TURN_LIMIT=50 \
   VLLM_SERVED=qwen3.5-9b RESULTS_TO=/content/drive/MyDrive/skilltree-results"
 env $COMMON SKILL_MODE=tree SKILLTREE=trees/test-v1 RUN_NAME=qwen3.5-9b_sealhard_tree_v1 bash colab/run_eval.sh
