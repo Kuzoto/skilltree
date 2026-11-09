@@ -389,6 +389,13 @@ grep -E '^(name|model|path|type|iterations|concurrency) ' "$CONFIG" | sed 's/^/ 
 echo
 
 # ── Run EvoSkill (uv project lives in the EvoSkill checkout) ─────────────────
+# One opencode data dir (opencode.db + logs) per job: servers sharing ~/.local/share/opencode
+# race on the DB at startup (500 on POST /session) and delete each other's logs.
+# EVOSKILL_DEBUG_CAPTURE=1 below points it at its debug dir instead.
+export EVOSKILL_OPENCODE_DATA_HOME="${EVOSKILL_OPENCODE_DATA_HOME:-$RESULTS_DIR/opencode-data-${SLURM_JOB_ID:-local}}"
+mkdir -p "$EVOSKILL_OPENCODE_DATA_HOME"
+kv "opencode data" "$EVOSKILL_OPENCODE_DATA_HOME"
+
 # ── TEMPORARY evidence capture (EVOSKILL_DEBUG_CAPTURE=1) ─────────────────────
 # For the OfficeQA opencode-server death: the server hangs, then dies, and leaves no trace
 # (EvoSkill discards its output and opencode's log cleanup deletes the newest logs).
