@@ -72,6 +72,12 @@
 #                "project" points opencode's home at an empty per-job dir so only the run's
 #                own .claude/skills is found; "none" disables external skill discovery
 #                entirely (true no-skill control); "all" is opencode's default behaviour.
+#   CONTINUE     eval modes only: rerun just the questions earlier evals of the same
+#                RUN_NAME and MODE left without an answer (error, timeout, empty answer,
+#                job died), reusing the answered ones. 1 = all earlier trace dirs of this
+#                run; or a comma list of job ids / trace dirs. The new trace dir holds the
+#                whole split and the reported accuracy covers all questions. Refused if
+#                an earlier run used a different setup (see run_meta.json in each dir).
 #   SKILL_VAL_RATIO  hold this fraction of the train pool out as the skill-selection set
 #                (default unset = off). EvoSkill otherwise evolves against `val` and reports
 #                progress on that same `val`. With e.g. 0.3 the loop selects on the carved
@@ -344,7 +350,33 @@ fi
 # Per-question traces: one JSON per evaluated question (question, ground truth,
 # final answer, metrics, and which tools/skills the agent invoked). Set
 # EVOSKILL_TRACE_DIR="" to disable, EVOSKILL_TRACE_MESSAGES=0 to omit raw payloads.
+# CONTINUE: rerun only the questions earlier evals of this RUN_NAME left without an
+# answer (any reason); answered ones are reused. Resolved before this job's own trace
+# dir exists, so it never picks itself up.
+if [ -n "${CONTINUE:-}" ] && [ "$CONTINUE" != 0 ]; then
+    case "$MODE" in eval*) ;; *) die "CONTINUE works with the eval modes only (MODE=$MODE)" ;; esac
+    PREV_TRACES=()
+    if [ "$CONTINUE" = 1 ]; then
+        for _d in "$RESULTS_DIR/traces/${MODE}-"*/; do
+            [ -d "$_d" ] && PREV_TRACES+=("${_d%/}")
+        done
+    else
+        IFS=, read -ra _ids <<< "$CONTINUE"
+        for _id in "${_ids[@]}"; do
+            case "$_id" in */*) _d="$_id" ;; *) _d="$RESULTS_DIR/traces/${MODE}-$_id" ;; esac
+            [ -d "$_d" ] || die "CONTINUE: no trace dir $_d"
+            PREV_TRACES+=("$_d")
+        done
+    fi
+    [ ${#PREV_TRACES[@]} -gt 0 ] || die "CONTINUE: no earlier traces under $RESULTS_DIR/traces/${MODE}-*"
+    export EVOSKILL_EVAL_CONTINUE="$(IFS=:; echo "${PREV_TRACES[*]}")"
+    kv Continue "reuse answered questions from ${#PREV_TRACES[@]} earlier run(s): $(for _d in "${PREV_TRACES[@]}"; do printf '%s ' "$(basename "$_d")"; done)"
+else
+    unset EVOSKILL_EVAL_CONTINUE
+fi
+
 TRACE_DIR="${EVOSKILL_TRACE_DIR-$RESULTS_DIR/traces/${MODE}-${SLURM_JOB_ID:-local}}"
+[ -n "${EVOSKILL_EVAL_CONTINUE:-}" ] && [ -z "$TRACE_DIR" ] && die "CONTINUE needs traces (EVOSKILL_TRACE_DIR is empty)"
 if [ -n "$TRACE_DIR" ]; then
     export EVOSKILL_TRACE_DIR="$TRACE_DIR"
     mkdir -p "$EVOSKILL_TRACE_DIR"

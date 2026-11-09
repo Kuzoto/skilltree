@@ -145,6 +145,9 @@ SKILL_MODE=inject SKILLS_FROM_TREE=trees/test-v1 ... scripts/submit.sh evoskill
 # with the SkillFT LoRA (rebased onto $SKILLFT_MODELS inside the job)
 LORA_ADAPTER=models/qwen3.5-9b-skill-v2-assistant-16k/adapter LORA_NAME=skill-ft-16k ...
 
+# rerun only the questions an earlier eval of this RUN_NAME left without an answer
+CONTINUE=1 <same env as before> scripts/submit.sh evoskill
+
 # all six {base, LoRA} x {tree, tool, inject} jobs at once
 DRY_RUN=1 scripts/submit_test_tree_matrix.sh     # drop DRY_RUN=1 to submit
 ```
