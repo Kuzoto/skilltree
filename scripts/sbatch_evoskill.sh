@@ -89,6 +89,15 @@
 #                with no timeout, so in a headless run it hangs until TIMEOUT_SECONDS and
 #                then burns every retry — 35 of 41 timeouts in job 599734 were this.
 #                Set DISABLE_TOOLS="" to restore opencode's full tool set.
+#   SKILL_NUDGE=0  drop the system-prompt line that tells the model to use skills first
+#                ("use the brainstorming skill" in tool mode, "use the skilltree tool" in
+#                tree mode). Applies to every agent of the run (solver, proposer, ...);
+#                the Skill / skilltree tools stay available. Default 1 (nudge on).
+#   FORCE_FIRST_SKILL=1  force each question's first model turn to call the skill tool
+#                (skilltree in tree mode, skill in tool mode) via scripts/force_tool_proxy.py
+#                in front of vLLM; the model still writes the query / picks the skill.
+#                No effect in none/inject mode (no such tool offered). Meant for evals;
+#                every call is logged to results/evoskill/<RUN_NAME>/force-proxy-*.jsonl.
 #   GREP_GUARD=1 refuse grep calls whose raw ripgrep output passes GREP_MAX_LINES
 #                (default 200000) or GREP_MAX_BYTES (default 512MB). opencode buffers the
 #                whole output before truncating, so a match-everything pattern hangs the
@@ -230,6 +239,7 @@ cleanup() {
     skilltree_vllm_stop
     skilltree_cleanup_cache
     [ -n "${SAMPLER_PID:-}" ] && kill "$SAMPLER_PID" 2>/dev/null
+    [ -n "${FORCE_PROXY_PID:-}" ] && kill "$FORCE_PROXY_PID" 2>/dev/null
 }
 trap cleanup EXIT
 
@@ -242,6 +252,32 @@ if [ "$SERVE_IN_JOB" = 1 ]; then
         "${VLLM_MAX_MODEL_LEN:-32768}" "$LORA_ADAPTER" "$LORA_NAME"
     skilltree_vllm_wait "$VLLM_PORT" "$VLLM_LAST_PID" || exit 1
     VLLM_BASE_URL="http://localhost:${VLLM_PORT}/v1"
+fi
+
+# ── Forced first skill call (FORCE_FIRST_SKILL=1) ────────────────────────────
+# opencode can't name a tool to force, so a proxy in front of vLLM rewrites the
+# first chat request of each question to force the skill / skilltree tool.
+if [ "${FORCE_FIRST_SKILL:-0}" = 1 ]; then
+    [ -n "$VLLM_BASE_URL" ] || die "FORCE_FIRST_SKILL=1 needs a vLLM endpoint (VLLM_MODEL or VLLM_BASE_URL)"
+    case "$MODE" in run) echo "WARNING: FORCE_FIRST_SKILL=1 with MODE=run also forces the loop's other agents (proposer, ...)" >&2 ;; esac
+    mkdir -p "$RESULTS_DIR"
+    FORCE_PORT="$(skilltree_free_port)"
+    FORCE_LOG="$RESULTS_DIR/force-proxy-${MODE}-${SLURM_JOB_ID:-local}.jsonl"
+    python3 "$SKILLTREE_DIR/scripts/force_tool_proxy.py" --upstream "$VLLM_BASE_URL" --port "$FORCE_PORT" \
+        --log "$FORCE_LOG" &
+    FORCE_PROXY_PID=$!
+    for _ in $(seq 1 30); do
+        curl -sf "http://127.0.0.1:${FORCE_PORT}/health" >/dev/null 2>&1 && break
+        kill -0 "$FORCE_PROXY_PID" 2>/dev/null || die "force_tool_proxy exited at startup"
+        sleep 1
+    done
+    curl -sf "http://127.0.0.1:${FORCE_PORT}/health" >/dev/null 2>&1 || die "force_tool_proxy not answering on port $FORCE_PORT"
+    VLLM_BASE_URL="http://127.0.0.1:${FORCE_PORT}/v1"
+    export EVOSKILL_FORCE_FIRST_SKILL=1
+    kv "Force 1st skill" "on (proxy :$FORCE_PORT; log $FORCE_LOG)"
+else
+    unset EVOSKILL_FORCE_FIRST_SKILL
+    kv "Force 1st skill" "off"
 fi
 [ -n "$VLLM_BASE_URL" ] && export VLLM_BASE_URL && echo "VLLM_BASE_URL=$VLLM_BASE_URL"
 
@@ -325,6 +361,14 @@ if [ -n "$DISABLE_TOOLS" ]; then
 else
     unset EVOSKILL_DISABLE_TOOLS
     kv "Tools withheld" "none (opencode may ask the user and hang)"
+fi
+
+if [ "${SKILL_NUDGE:-1}" = 0 ]; then
+    export EVOSKILL_SKILL_NUDGE=0
+    kv "Skill nudge" "off (no 'use the skill/skilltree first' line in the prompt)"
+else
+    unset EVOSKILL_SKILL_NUDGE
+    kv "Skill nudge" "on"
 fi
 
 if [ "${GREP_GUARD:-0}" = 1 ]; then
