@@ -15,8 +15,13 @@ request passes through unchanged. On a forced response, vLLM's finish_reason "st
 after the tool call is reported as "tool_calls" (opencode would otherwise end the
 turn there); every other response passes through unchanged, streaming included.
 
+With --max-calls N > 1, skilltree is also forced on the turn after a skilltree call that
+returned a listing (entries to pick from, not a loaded skill), until the question has made
+N skilltree calls, a skill is loaded, or a search finds nothing.
+
 Usage: force_tool_proxy.py --upstream http://localhost:8000 --port 8001 [--log FILE]
        [--tools skilltree,skill]   (first one present in a request wins)
+       [--max-calls 1]
 Ready when GET /health on --port answers (forwarded to the upstream).
 """
 
@@ -35,20 +40,63 @@ HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrad
        "proxy-authorization", "proxy-authenticate", "content-length", "host"}
 
 
-def decide(body: dict, force_tools: list[str]) -> str | None:
-    """Name of the tool to force for this request, or None to leave it alone."""
-    if not isinstance(body.get("messages"), list):
-        return None
-    if any(isinstance(m, dict) and m.get("role") == "assistant" for m in body["messages"]):
-        return None  # not the first turn
+FOLLOW_TOOL = "skilltree"  # the only tool whose results can need another call
+
+
+def _text(content) -> str:
+    """A message's content as text (string, or a list of {type: text} parts)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(p.get("text", "") for p in content if isinstance(p, dict))
+    return ""
+
+
+def _is_listing(result: str) -> bool:
+    """A skilltree result that lists entries (so a further call is needed to load one)."""
+    r = result.lstrip()
+    return r.startswith("## Available Skills") or r.startswith("Closest match")
+
+
+def decide(body: dict, force_tools: list[str], max_calls: int = 1) -> tuple[str | None, str | None]:
+    """(tool to force, why) for this request, or (None, None) to leave it alone.
+
+    first     no assistant message yet: force the first offered tool of force_tools.
+    follow-up (max_calls > 1) the latest assistant turn called only skilltree, its last
+              result was a listing (not a loaded skill, a no-match or an error), and the
+              question has made fewer than max_calls skilltree calls: force skilltree
+              again, so the model goes deeper or loads a listed skill.
+    """
+    msgs = body.get("messages")
+    if not isinstance(msgs, list):
+        return None, None
     offered = {t.get("function", {}).get("name") for t in body.get("tools") or [] if isinstance(t, dict)}
-    return next((name for name in force_tools if name in offered), None)
+    assistants = [m for m in msgs if isinstance(m, dict) and m.get("role") == "assistant"]
+    if not assistants:
+        return next((name for name in force_tools if name in offered), None), ("first" if offered & set(force_tools) else None)
+    if max_calls <= 1 or FOLLOW_TOOL not in offered:
+        return None, None
+    calls = [tc for m in assistants for tc in (m.get("tool_calls") or [])]
+    n_tree = sum((tc.get("function") or {}).get("name") == FOLLOW_TOOL for tc in calls)
+    if n_tree >= max_calls:
+        return None, None
+    last = assistants[-1]
+    last_calls = last.get("tool_calls") or []
+    if not last_calls or any((tc.get("function") or {}).get("name") != FOLLOW_TOOL for tc in last_calls):
+        return None, None
+    ids = {tc.get("id") for tc in last_calls}
+    results = [_text(m.get("content")) for m in msgs
+               if isinstance(m, dict) and m.get("role") == "tool" and m.get("tool_call_id") in ids]
+    if results and _is_listing(results[-1]):
+        return FOLLOW_TOOL, "follow-up"
+    return None, None
 
 
 class Proxy(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     upstream = urlsplit("http://localhost:8000")
     force_tools: list[str] = ["skilltree", "skill"]
+    max_calls: int = 1
     log_path: str | None = None
     lock = threading.Lock()
     counts = {"forced": 0, "passed": 0}
@@ -73,8 +121,8 @@ class Proxy(BaseHTTPRequestHandler):
             except ValueError:
                 body = None
             if isinstance(body, dict):
-                name = decide(body, self.force_tools)
-                entry = {"t": round(time.time(), 3), "forced": name,
+                name, why = decide(body, self.force_tools, self.max_calls)
+                entry = {"t": round(time.time(), 3), "forced": name, "why": why,
                          "was": body.get("tool_choice"), "n_messages": len(body.get("messages") or [])}
                 if name:
                     body["tool_choice"] = {"type": "function", "function": {"name": name}}
@@ -187,6 +235,9 @@ def main() -> None:
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--tools", default="skilltree,skill")
     ap.add_argument("--log", default=None, help="append one JSON line per chat request")
+    ap.add_argument("--max-calls", type=int, default=1,
+                    help="skilltree only: keep forcing it while its last result was a listing, "
+                         "until a question has made this many skilltree calls (1 = first turn only)")
     a = ap.parse_args()
     up = a.upstream.rstrip("/")
     if up.endswith("/v1"):
@@ -194,9 +245,10 @@ def main() -> None:
     Proxy.upstream = urlsplit(up)
     Proxy.force_tools = [t.strip() for t in a.tools.split(",") if t.strip()]
     Proxy.log_path = a.log
+    Proxy.max_calls = max(1, a.max_calls)
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Proxy)
     server.daemon_threads = True
-    print(f"force_tool_proxy: 127.0.0.1:{a.port} -> {up}, forcing first call to one of {Proxy.force_tools}",
+    print(f"force_tool_proxy: 127.0.0.1:{a.port} -> {up}, forcing first call to one of {Proxy.force_tools}, skilltree up to {Proxy.max_calls} call(s)",
           file=sys.stderr, flush=True)
     try:
         server.serve_forever()

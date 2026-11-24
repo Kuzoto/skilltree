@@ -147,8 +147,9 @@ install_skilltree() {
         cp -f "$SKILLTREE_DIR/opencode/tool/skilltree.ts" "$run/.opencode/tool/skilltree.ts"
         "$SKILLTREE_DIR/.venv/bin/skilltree" describe "$run/.skilltree" \
             --names "${SKILLTREE_NAMES:-none}" --embed-depth "${SKILLTREE_EMBED_DEPTH:-1}" \
+            $([ "${SKILLTREE_EXAMPLES:-0}" = 1 ] && echo --examples) \
             > "$run/.opencode/skilltree-description.txt"
-        echo "  skilltree tool installed: $SKILLTREE (names=${SKILLTREE_NAMES:-none}, embed depth ${SKILLTREE_EMBED_DEPTH:-1})" >&2
+        echo "  skilltree tool installed: $SKILLTREE (names=${SKILLTREE_NAMES:-none}, embed depth ${SKILLTREE_EMBED_DEPTH:-1}, examples ${SKILLTREE_EXAMPLES:-0})" >&2
     else
         rm -f "$run/.skilltree" "$run/.opencode/tool/skilltree.ts" "$run/.opencode/skilltree-description.txt" 2>/dev/null || true
     fi

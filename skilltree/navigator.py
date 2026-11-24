@@ -35,6 +35,10 @@ MAX_LISTED_FILES = 10  # opencode samples at most 10 bundled files per skill
 # queries and rejects 19/20 fact/web-search-style queries and 7/10 out-of-domain ones
 # (x=2: 0.95 / 1.00 / 0.70). Re-calibrate for a different tree or embedding model.
 DEFAULT_MIN_SCORE = 0.45
+# How listings are shown: plain (names + descriptions, the default) or ranked (sorted by
+# similarity to the query, the names inside each category shown inline, and, when skills
+# are listed, the call that loads the best one). SKILLTREE_LISTING.
+LISTING_STYLES = ("plain", "ranked")
 
 
 @dataclass
@@ -49,25 +53,40 @@ class ToolError(Exception):
 
 class Navigator:
     def __init__(self, tree: SkillTree, embedder=None, *, embed_depth: int = 1, top_k: int = 1,
-                 min_score: float = DEFAULT_MIN_SCORE):
+                 min_score: float = DEFAULT_MIN_SCORE, listing: str = "plain"):
         if embed_depth < 1:
             raise ValueError("embed_depth must be >= 1 (depth 0 is the root)")
+        if listing not in LISTING_STYLES:
+            raise ValueError(f"listing must be one of {'|'.join(LISTING_STYLES)}, not {listing!r}")
         self.tree = tree
         self.embedder = embedder
         self.embed_depth = embed_depth
         self.top_k = max(1, top_k)
         self.min_score = min_score
+        self.listing = listing
         self.entries = tree.entry_layer(embed_depth)
         self.entry_vecs: np.ndarray | None = None
         if embedder is not None and self.entries:
             self.entry_vecs = embedder.encode([n.description or n.name for n in self.entries])
+        # ranked listings score every shown node against the query
+        self.node_vec: dict[int, np.ndarray] = {}
+        if listing == "ranked" and embedder is not None:
+            nodes = [n for n in tree.nodes() if n.depth >= 1]
+            for n, v in zip(nodes, embedder.encode([n.description or n.name for n in nodes])):
+                self.node_vec[id(n)] = v
+        self._qvec: np.ndarray | None = None  # query vector of the current call (ranked only)
 
     # ── public ────────────────────────────────────────────────────────────
     def call(self, query: str | None = None, parent: str | None = None,
-             child: str | None = None) -> Result:
+             child: str | None = None, rank_query: str | None = None) -> Result:
+        """rank_query: for a `parent` call with a ranked listing, the query the entries are
+        scored against (the session's last search; the server remembers it)."""
         query = (query or "").strip() or None
         parent = (parent or "").strip() or None
         child = (child or "").strip() or None
+        self._qvec = None
+        if self.listing == "ranked" and self.embedder is not None and not query and rank_query:
+            self._qvec = self.embedder.encode([rank_query], query=True)[0]
         try:
             return self._call(query, parent, child)
         except ToolError as e:
@@ -125,6 +144,7 @@ class Navigator:
         if self.embedder is None or self.entry_vecs is None:
             raise ToolError("embedding search is unavailable; call with `parent` instead")
         q = self.embedder.encode([query], query=True)[0]
+        self._qvec = q
         scores = self.entry_vecs @ q
         order = np.argsort(-scores)[: self.top_k]
         return [(self.entries[i], float(scores[i])) for i in order]
@@ -158,11 +178,56 @@ class Navigator:
             for n in ([node] if node.is_leaf else node.children):
                 if n not in shown:
                     shown.append(n)
-        cats = [n.name for n, _ in matches if not n.is_leaf]
-        header = f"Closest match{'es' if len(cats) > 1 else ''}: {', '.join(cats)}" if cats else None
+        cats = [(n.name, sc) for n, sc in matches if not n.is_leaf]
+        if self.listing == "ranked":
+            names = [f"{c} [{sc:.2f}]" for c, sc in cats]
+        else:
+            names = [c for c, _ in cats]
+        header = f"Closest match{'es' if len(cats) > 1 else ''}: {', '.join(names)}" if cats else None
         return self._listing(shown, meta, header=header)
 
+    def _score(self, node: Node) -> float | None:
+        v = self.node_vec.get(id(node))
+        return None if v is None or self._qvec is None else float(v @ self._qvec)
+
     def _listing(self, nodes: list[Node], meta: dict, header: str | None) -> Result:
+        if self.listing == "ranked" and self._qvec is not None:
+            return self._ranked_listing(nodes, meta, header)
+        return self._plain_listing(nodes, meta, header)
+
+    def _ranked_listing(self, nodes: list[Node], meta: dict, header: str | None) -> Result:
+        """Entries sorted by similarity to the query. Under each category, the names of
+        what it contains (skills and subcategories, no descriptions). When the listing
+        itself contains skills, it ends with the exact call that loads the best one."""
+        by_score = lambda n: -(self._score(n) or 0.0)  # noqa: E731
+
+        def tag(n: Node) -> str:
+            sc = self._score(n)
+            return f" [{sc:.2f}]" if sc is not None else ""
+
+        lines = ["## Available Skills (most relevant first; [similarity to your query])"]
+        if header:
+            lines.insert(0, header + "\n")
+        ordered = sorted(nodes, key=by_score)
+        for n in ordered:
+            if n.is_leaf:
+                lines.append(f"- **{n.name}**{tag(n)}: {n.description}")
+                continue
+            k = len(n.children)
+            lines.append(f"- **{n.name}** (category, {k} entr{'y' if k == 1 else 'ies'}){tag(n)}: {n.description}")
+            inside = [c.name + ("" if c.is_leaf else " (category)") for c in sorted(n.children, key=by_score)]
+            lines.append(f"    contains: {', '.join(inside)}")
+        skills = [n for n in ordered if n.is_leaf]
+        best = skills[0] if skills else None
+        if best is not None:
+            lines += ["", f"Best match: {best.name}{tag(best)}. Load it with "
+                          f'skilltree({{"parent": "{best.name}"}}), or load another skill above '
+                          "the same way. A listing does not contain a skill's instructions."]
+        meta.update(action="list", returned=[n.name for n in ordered], listing="ranked",
+                    best=({"name": best.name, "score": round(self._score(best) or 0.0, 4)} if best else None))
+        return Result("\n".join(lines), meta)
+
+    def _plain_listing(self, nodes: list[Node], meta: dict, header: str | None) -> Result:
         lines = ["## Available Skills"]
         if header:
             lines.insert(0, header + "\n")
@@ -204,11 +269,34 @@ class Navigator:
         return Result(out, meta)
 
 
-def tool_description(tree: SkillTree, *, names: str = "none", embed_depth: int = 1) -> str:
+# A worked example of the search -> load sequence (SKILLTREE_EXAMPLES=1). Models often
+# stop after the first listing and never load a skill; this shows the follow-up call.
+# The names are made up so the example does not point at any real skill in the tree.
+FEW_SHOT = """\
+Example (the names here are illustrative; use the names your own results print):
+1. skilltree({"query": "check that a list or count answer is complete"})
+   -> Closest match: research-methods
+      ## Available Skills
+      - **exhaustive-enumeration**: build the full candidate list from several sources before counting
+      - **source-checking** (category, 3 entries): methods for checking claims against sources
+2. A listing only names skills; it does not contain their instructions. A listed skill
+   fits the task, so load it in the next call:
+   skilltree({"parent": "exhaustive-enumeration"})
+   -> <skill_content name="exhaustive-enumeration"> ...the skill's full instructions... </skill_content>
+3. Follow the loaded instructions while you work on the task.
+To look inside a category instead, call skilltree({"parent": "source-checking"}) to list its
+entries, then load one the same way.
+Rule: whenever a result lists a skill that fits your task, load it with `parent` in your
+next call before doing anything else."""
+
+
+def tool_description(tree: SkillTree, *, names: str = "none", embed_depth: int = 1,
+                     examples: bool = False) -> str:
     """Description shown to the model in the tool schema.
 
     names: "none" (default), "top" (names of the entry layer), or "all" (the full name
     tree: the ablation where the model can jump straight to a leaf by name).
+    examples: append FEW_SHOT, a worked search -> load example.
     """
     text = [
         "Find and load skills from a hierarchical skill library. A skill is a set of "
@@ -241,6 +329,8 @@ def tool_description(tree: SkillTree, *, names: str = "none", embed_depth: int =
         text += ["", "Library layout (names only):", tree.render()]
     elif names != "none":
         raise ValueError(f"names must be none|top|all, not {names!r}")
+    if examples:
+        text += ["", FEW_SHOT]
     return "\n".join(text)
 
 
@@ -257,4 +347,5 @@ def from_env(tree_path: str | Path | None = None, *, with_embedder: bool = True)
         embed_depth=int(os.environ.get("SKILLTREE_EMBED_DEPTH", "1")),
         top_k=int(os.environ.get("SKILLTREE_TOP_K", "1")),
         min_score=float(os.environ.get("SKILLTREE_MIN_SCORE", DEFAULT_MIN_SCORE)),
+        listing=os.environ.get("SKILLTREE_LISTING", "plain").strip().lower() or "plain",
     )

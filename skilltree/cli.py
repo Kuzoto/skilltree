@@ -61,6 +61,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--names", default=os.environ.get("SKILLTREE_NAMES", "none"),
                    choices=["none", "top", "all"])
     p.add_argument("--embed-depth", type=int, default=int(os.environ.get("SKILLTREE_EMBED_DEPTH", "1")))
+    p.add_argument("--examples", action="store_true",
+                   default=os.environ.get("SKILLTREE_EXAMPLES", "0") == "1",
+                   help="append a worked search -> load example (SKILLTREE_EXAMPLES=1)")
 
     p = sub.add_parser("fingerprint")
     p.add_argument("tree")
@@ -88,7 +91,7 @@ def main(argv: list[str] | None = None) -> None:
             print("\n" + json.dumps(res.meta, indent=2), file=sys.stderr)
     elif args.cmd == "describe":
         print(tool_description(SkillTree.load(args.tree), names=args.names,
-                               embed_depth=args.embed_depth))
+                               embed_depth=args.embed_depth, examples=args.examples))
     elif args.cmd == "fingerprint":
         print(fingerprint(args.tree))
     elif args.cmd == "serve":

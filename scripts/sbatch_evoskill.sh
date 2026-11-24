@@ -93,11 +93,24 @@
 #                ("use the brainstorming skill" in tool mode, "use the skilltree tool" in
 #                tree mode). Applies to every agent of the run (solver, proposer, ...);
 #                the Skill / skilltree tools stay available. Default 1 (nudge on).
+#   SKILLTREE_QUERY  tree mode: who writes the search query. model (default: the agent's
+#                own `query`) | task (the harness writes it from the question, once per
+#                question, SkillFlow-style) | context (from the question + the conversation
+#                so far + the agent's query). Written by the base model on this job's vLLM.
+#   SKILLTREE_LISTING  tree mode: plain (default) | ranked — ranked listings sort entries by
+#                similarity to the query, name what each category contains (skills and
+#                subcategories), and, when the listing holds skills, end with the exact
+#                call that loads the best-scoring one.
+#   SKILLTREE_EXAMPLES=1  tree mode: append a worked search -> load example to the
+#                skilltree tool description (models tend to stop at the first listing).
 #   FORCE_FIRST_SKILL=1  force each question's first model turn to call the skill tool
 #                (skilltree in tree mode, skill in tool mode) via scripts/force_tool_proxy.py
 #                in front of vLLM; the model still writes the query / picks the skill.
 #                No effect in none/inject mode (no such tool offered). Meant for evals;
 #                every call is logged to results/evoskill/<RUN_NAME>/force-proxy-*.jsonl.
+#   FORCE_SKILL_MAX_CALLS=N  with FORCE_FIRST_SKILL=1, tree mode: also force skilltree on
+#                the turn after each listing, until a skill loads, a search finds nothing,
+#                or the question has made N skilltree calls (default 1 = first turn only).
 #   GREP_GUARD=1 refuse grep calls whose raw ripgrep output passes GREP_MAX_LINES
 #                (default 200000) or GREP_MAX_BYTES (default 512MB). opencode buffers the
 #                whole output before truncating, so a match-everything pattern hangs the
@@ -264,7 +277,7 @@ if [ "${FORCE_FIRST_SKILL:-0}" = 1 ]; then
     FORCE_PORT="$(skilltree_free_port)"
     FORCE_LOG="$RESULTS_DIR/force-proxy-${MODE}-${SLURM_JOB_ID:-local}.jsonl"
     python3 "$SKILLTREE_DIR/scripts/force_tool_proxy.py" --upstream "$VLLM_BASE_URL" --port "$FORCE_PORT" \
-        --log "$FORCE_LOG" &
+        --log "$FORCE_LOG" --max-calls "${FORCE_SKILL_MAX_CALLS:-1}" &
     FORCE_PROXY_PID=$!
     for _ in $(seq 1 30); do
         curl -sf "http://127.0.0.1:${FORCE_PORT}/health" >/dev/null 2>&1 && break
@@ -273,10 +286,11 @@ if [ "${FORCE_FIRST_SKILL:-0}" = 1 ]; then
     done
     curl -sf "http://127.0.0.1:${FORCE_PORT}/health" >/dev/null 2>&1 || die "force_tool_proxy not answering on port $FORCE_PORT"
     VLLM_BASE_URL="http://127.0.0.1:${FORCE_PORT}/v1"
-    export EVOSKILL_FORCE_FIRST_SKILL=1
+    export EVOSKILL_FORCE_FIRST_SKILL=1 EVOSKILL_FORCE_MAX_CALLS="${FORCE_SKILL_MAX_CALLS:-1}"
     kv "Force 1st skill" "on (proxy :$FORCE_PORT; log $FORCE_LOG)"
+    [ "$EVOSKILL_FORCE_MAX_CALLS" -gt 1 ] && kv "Force follow-up" "skilltree forced after each listing, up to $EVOSKILL_FORCE_MAX_CALLS calls"
 else
-    unset EVOSKILL_FORCE_FIRST_SKILL
+    unset EVOSKILL_FORCE_FIRST_SKILL EVOSKILL_FORCE_MAX_CALLS
     kv "Force 1st skill" "off"
 fi
 [ -n "$VLLM_BASE_URL" ] && export VLLM_BASE_URL && echo "VLLM_BASE_URL=$VLLM_BASE_URL"
@@ -294,6 +308,25 @@ if [ "${SKILL_MODE:-}" = tree ]; then
     export SKILLTREE_LOG="${SKILLTREE_LOG:-$RESULTS_DIR/skilltree-${MODE}-${SLURM_JOB_ID:-local}.jsonl}"
     kv "Skill tree" "$SKILLTREE_PATH"
     [ -n "${SKILLTREE_MIN_SCORE:-}" ] && export SKILLTREE_MIN_SCORE
+    export SKILLTREE_LISTING="${SKILLTREE_LISTING:-plain}"
+    case "$SKILLTREE_LISTING" in
+        plain) kv "Tree listing" "plain (names + descriptions)" ;;
+        ranked) kv "Tree listing" "ranked (similarity scores, names inside each category, load call when skills are listed)" ;;
+        *) die "SKILLTREE_LISTING must be plain|ranked, not '$SKILLTREE_LISTING'" ;;
+    esac
+    export SKILLTREE_EXAMPLES="${SKILLTREE_EXAMPLES:-0}"
+    kv "Tree examples" "$([ "$SKILLTREE_EXAMPLES" = 1 ] && echo "on (worked search -> load example in the tool description)" || echo off)"
+    # Who writes the search query: model (default) | task | context (skilltree/query_writer.py).
+    # The writer is always the base model on this job's vLLM, also in LoRA runs.
+    export SKILLTREE_QUERY="${SKILLTREE_QUERY:-model}"
+    case "$SKILLTREE_QUERY" in
+        model) kv "Tree query" "written by the agent" ;;
+        task|context)
+            export SKILLTREE_QUERY_MODEL="${SKILLTREE_QUERY_MODEL:-${SERVED_NAME:-${VLLM_SERVED:-}}}"
+            [ -n "$SKILLTREE_QUERY_MODEL" ] || die "SKILLTREE_QUERY=$SKILLTREE_QUERY needs a vLLM model (VLLM_MODEL or VLLM_SERVED)"
+            kv "Tree query" "written by the harness from the $([ "$SKILLTREE_QUERY" = task ] && echo task || echo "task + conversation") ($SKILLTREE_QUERY_MODEL, thinking off)" ;;
+        *) die "SKILLTREE_QUERY must be model|task|context, not '$SKILLTREE_QUERY'" ;;
+    esac
     kv "Tree search" "embed depth $SKILLTREE_EMBED_DEPTH, top-k $SKILLTREE_TOP_K, names $SKILLTREE_NAMES, min score ${SKILLTREE_MIN_SCORE:-default}"
     kv "Tree call log" "$SKILLTREE_LOG"
 fi

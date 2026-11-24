@@ -12,6 +12,11 @@
  *   SKILLTREE_PATH              tree directory (default <cwd>/.skilltree)
  *   SKILLTREE_DESCRIPTION_FILE  tool description (default <cwd>/.opencode/skilltree-description.txt)
  *   SKILLTREE_EMBED_DEPTH / SKILLTREE_TOP_K / SKILLTREE_EMBED_MODEL / SKILLTREE_LOG  passed through
+ *   SKILLTREE_QUERY             model (default) | task | context: who writes the search query
+ *                               (skilltree/query_writer.py). task/context send the session's
+ *                               first user message (and, for context, the recent conversation)
+ *                               read from the opencode server at SKILLTREE_OPENCODE_URL.
+ *   SKILLTREE_CONTEXT_CHARS     max characters of conversation sent in context mode (6000)
  */
 import { tool } from "@opencode-ai/plugin"
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process"
@@ -25,6 +30,47 @@ const PYTHON =
   process.env.SKILLTREE_PYTHON ||
   path.join(process.env.SKILLTREE_DIR || path.join(process.env.HOME || "", "research", "SkillTree"), ".venv", "bin", "python")
 const CALL_TIMEOUT_MS = Number(process.env.SKILLTREE_CALL_TIMEOUT_MS || 120000)
+const QUERY_MODE = (process.env.SKILLTREE_QUERY || "model").trim().toLowerCase()
+const OPENCODE_URL = process.env.SKILLTREE_OPENCODE_URL || ""
+const CONTEXT_CHARS = Number(process.env.SKILLTREE_CONTEXT_CHARS || 6000)
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + " …" : s)
+
+/** The session's first user message (the task) and, for context mode, a plain-text
+ *  rendering of what happened since: assistant text, tool calls and clipped results. */
+async function sessionText(sessionID: string): Promise<{ task: string | null; context: string | null }> {
+  if (!OPENCODE_URL) return { task: null, context: null }
+  let msgs: any[]
+  try {
+    const r = await fetch(`${OPENCODE_URL}/session/${encodeURIComponent(sessionID)}/message`)
+    if (!r.ok) return { task: null, context: null }
+    msgs = (await r.json()) as any[]
+  } catch {
+    return { task: null, context: null }
+  }
+  const textOf = (m: any) =>
+    (m.parts || []).filter((p: any) => p.type === "text" && p.text && !p.synthetic).map((p: any) => p.text).join("\n").trim()
+  const firstUser = msgs.find((m) => m.info?.role === "user")
+  const task = firstUser ? textOf(firstUser) || null : null
+  if (QUERY_MODE !== "context") return { task, context: null }
+  const lines: string[] = []
+  for (const m of msgs) {
+    if (m === firstUser) continue
+    const role = m.info?.role
+    for (const p of m.parts || []) {
+      if (p.type === "text" && p.text && !p.synthetic) lines.push(`${role}: ${clip(p.text.trim(), 600)}`)
+      else if (p.type === "tool" && p.tool) {
+        if (p.state?.status === "pending" || p.state?.status === "running") continue // the call being made now
+        const input = clip(JSON.stringify(p.state?.input ?? {}), 300)
+        const output = typeof p.state?.output === "string" ? clip(p.state.output.trim(), 300) : ""
+        lines.push(`tool ${p.tool} ${input}${output ? ` -> ${output}` : ""}`)
+      }
+    }
+  }
+  let context = lines.join("\n")
+  if (context.length > CONTEXT_CHARS) context = "… " + context.slice(-CONTEXT_CHARS) // keep the most recent
+  return { task, context: context || null }
+}
 
 function readDescription(): string {
   const file = process.env.SKILLTREE_DESCRIPTION_FILE || path.join(CWD, ".opencode", "skilltree-description.txt")
@@ -124,11 +170,14 @@ export default tool({
       .describe("Optional, only with `parent`: return just this one entry under `parent` (a skill is loaded in full)."),
   },
   async execute(args, ctx) {
+    const startsSearch = !!args.query || !args.parent
+    const extra = QUERY_MODE !== "model" && startsSearch ? await sessionText(ctx.sessionID) : {}
     const res = await bridge.call({
       query: args.query ?? null,
       parent: args.parent ?? null,
       child: args.child ?? null,
       session: ctx.sessionID,
+      ...extra,
     })
     ctx.metadata({ title: `SkillTree ${res.meta?.action ?? ""}`.trim(), metadata: res.meta ?? {} })
     return res.output
