@@ -168,15 +168,21 @@ class Namer:
         self.model = model
 
     def _json(self, prompt: str) -> dict:
+        # Thinking models (Qwen3.5 on vLLM) can spend the whole completion on reasoning
+        # and return empty content for the naming prompt, so thinking is off unless
+        # ORGANIZER_THINKING=1. Servers whose chat template has no enable_thinking ignore it.
+        thinking = os.environ.get("ORGANIZER_THINKING", "0") == "1"
         resp = self.client.chat.completions.create(
             model=self.model,
             temperature=0,
             messages=[{"role": "user", "content": prompt}],
+            extra_body={"chat_template_kwargs": {"enable_thinking": thinking}},
         )
-        text = resp.choices[0].message.content or ""
+        choice = resp.choices[0]
+        text = choice.message.content or ""
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if not match:
-            raise ValueError(f"no JSON object in LLM reply: {text[:300]!r}")
+            raise ValueError(f"no JSON object in LLM reply (finish_reason={choice.finish_reason}): {text[:300]!r}")
         return json.loads(match.group(0))
 
     def name_split(self, parent: str, clusters: list[list[Skill]]) -> tuple[list[dict], dict[str, int]]:
@@ -203,13 +209,42 @@ class Namer:
             "Only list a skill in \"moves\" if it clearly belongs in a different group; usually "
             "\"moves\" is empty."
         )
-        data = self._json(prompt)
-        cats = data.get("categories") or []
-        if len(cats) != len(clusters):
-            raise ValueError(f"expected {len(clusters)} categories, got {len(cats)}")
+        # Small models sometimes return a category per skill instead of per group; ask
+        # again with the count spelled out before giving up.
+        for attempt in range(3):
+            data = self._json(prompt)
+            cats = data.get("categories") or []
+            if len(cats) == len(clusters):
+                break
+            if attempt == 0:
+                prompt += (f"\n\nThere are exactly {len(clusters)} groups (Group 0 to Group "
+                           f"{len(clusters) - 1}). Return exactly {len(clusters)} categories, one per "
+                           "group, not one per skill.")
+        else:
+            # Still miscounted: name each group on its own (siblings listed so the
+            # descriptions stay distinguishable) and skip moves for this split.
+            print(f"  namer: {len(cats)} categories for {len(clusters)} groups under {parent!r}; "
+                  "naming groups one at a time", flush=True)
+            return [self._name_one(parent, blocks, i) for i in range(len(clusters))], {}
         moves = {str(k): int(v) for k, v in (data.get("moves") or {}).items()
                  if isinstance(v, int) and 0 <= v < len(clusters)}
         return cats, moves
+
+    def _name_one(self, parent: str, blocks: list[str], i: int) -> dict:
+        others = "\n\n".join(b for j, b in enumerate(blocks) if j != i)
+        prompt = (
+            "You are organizing a library of agent skills into a navigable tree. An agent will "
+            "pick a category by reading only its name and description.\n\n"
+            f"Name ONE new category under \"{parent}\" for this group of skills:\n\n{blocks[i]}\n\n"
+            f"Its sibling categories will hold these other groups:\n\n{others}\n\n"
+            "The name and description must cover every skill in the group and tell it apart "
+            "from the siblings. Return one JSON object and nothing else:\n"
+            '{"name": "<kebab-case, 2-4 words>", "description": "<1-2 sentences>"}'
+        )
+        data = self._json(prompt)
+        if not data.get("name"):
+            raise ValueError(f"no category name for group {i} under {parent!r}: {data}")
+        return {"name": data["name"], "description": data.get("description", "")}
 
 
 def _repo_root() -> Path:
