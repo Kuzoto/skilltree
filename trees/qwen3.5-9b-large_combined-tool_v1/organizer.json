@@ -1,0 +1,230 @@
+{
+  "sources": [
+    {
+      "skills_dir": "/z/calvo/research/SkillTree/libraries/qwen3.5-9b-large",
+      "skills": [
+        "academy-guide",
+        "algorithmic-art",
+        "answer-format-discipline",
+        "bids",
+        "brand-guidelines",
+        "canvas-design",
+        "code-answer-format-check",
+        "discernment-nudge",
+        "dispatching-parallel-agents",
+        "doc-coauthoring",
+        "docx",
+        "exact-entity-criteria-check",
+        "executing-plans",
+        "factual-precision-patterns",
+        "finishing-a-development-branch",
+        "frontend-design",
+        "internal-comms",
+        "mcp-builder",
+        "neuropixels-analysis",
+        "output-compliance-and-budget",
+        "pdf",
+        "pptx",
+        "pymoo",
+        "rdkit",
+        "receiving-code-review",
+        "requesting-code-review",
+        "slack-gif-creator",
+        "subagent-driven-development",
+        "systematic-debugging",
+        "test-driven-development",
+        "theme-factory",
+        "tiledbvcf",
+        "using-git-worktrees",
+        "vaex",
+        "verification-before-completion",
+        "web-artifacts-builder",
+        "webapp-testing",
+        "writing-plans",
+        "writing-skills",
+        "xlsx"
+      ]
+    }
+  ],
+  "max_children": 6,
+  "embed_model": "BAAI/bge-base-en-v1.5",
+  "namer": {
+    "model": "Qwen3.5-9B",
+    "base_url": "http://localhost:12178/v1",
+    "source": "--base-url"
+  },
+  "log": [
+    {
+      "category": "software-development-workflows",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "dispatching-parallel-agents",
+        "executing-plans",
+        "finishing-a-development-branch",
+        "receiving-code-review",
+        "requesting-code-review",
+        "subagent-driven-development",
+        "systematic-debugging",
+        "test-driven-development",
+        "using-git-worktrees",
+        "verification-before-completion",
+        "writing-plans",
+        "writing-skills"
+      ]
+    },
+    {
+      "category": "software-development-workflows-2",
+      "parent": "software-development-workflows",
+      "depth": 2,
+      "skills": [
+        "finishing-a-development-branch",
+        "receiving-code-review",
+        "requesting-code-review",
+        "systematic-debugging",
+        "test-driven-development",
+        "verification-before-completion",
+        "writing-plans",
+        "writing-skills"
+      ]
+    },
+    {
+      "category": "pre-implementation-planning",
+      "parent": "software-development-workflows-2",
+      "depth": 3,
+      "skills": [
+        "finishing-a-development-branch",
+        "requesting-code-review",
+        "systematic-debugging",
+        "test-driven-development",
+        "writing-plans",
+        "writing-skills"
+      ]
+    },
+    {
+      "category": "code-review-and-verification",
+      "parent": "software-development-workflows-2",
+      "depth": 3,
+      "skills": [
+        "receiving-code-review",
+        "verification-before-completion"
+      ]
+    },
+    {
+      "category": "software-development-workflows-2-2",
+      "parent": "software-development-workflows",
+      "depth": 2,
+      "skills": [
+        "dispatching-parallel-agents",
+        "executing-plans",
+        "subagent-driven-development",
+        "using-git-worktrees"
+      ]
+    },
+    {
+      "category": "scientific-data-tools",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "bids",
+        "mcp-builder",
+        "neuropixels-analysis",
+        "pymoo",
+        "rdkit",
+        "tiledbvcf",
+        "vaex"
+      ]
+    },
+    {
+      "category": "model-integration-tools",
+      "parent": "scientific-data-tools",
+      "depth": 2,
+      "skills": [
+        "mcp-builder",
+        "pymoo"
+      ]
+    },
+    {
+      "category": "neuroscience-data-tools",
+      "parent": "scientific-data-tools",
+      "depth": 2,
+      "skills": [
+        "bids",
+        "neuropixels-analysis",
+        "rdkit",
+        "tiledbvcf",
+        "vaex"
+      ]
+    },
+    {
+      "category": "answer-precision-and-format",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "answer-format-discipline",
+        "code-answer-format-check",
+        "discernment-nudge",
+        "exact-entity-criteria-check",
+        "factual-precision-patterns",
+        "output-compliance-and-budget"
+      ]
+    },
+    {
+      "category": "visual-and-creative-design",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "algorithmic-art",
+        "brand-guidelines",
+        "canvas-design",
+        "frontend-design",
+        "theme-factory"
+      ]
+    },
+    {
+      "category": "documentation-and-office-files",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "academy-guide",
+        "doc-coauthoring",
+        "docx",
+        "internal-comms",
+        "pdf",
+        "pptx",
+        "xlsx"
+      ]
+    },
+    {
+      "category": "document-and-presentation-files",
+      "parent": "documentation-and-office-files",
+      "depth": 2,
+      "skills": [
+        "docx",
+        "pdf",
+        "pptx",
+        "xlsx"
+      ]
+    },
+    {
+      "category": "claude-learning-and-docs",
+      "parent": "documentation-and-office-files",
+      "depth": 2,
+      "skills": [
+        "academy-guide",
+        "doc-coauthoring",
+        "internal-comms"
+      ]
+    },
+    {
+      "category": "web-artifacts-and-testing",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "slack-gif-creator",
+        "web-artifacts-builder",
+        "webapp-testing"
+      ]
+    }
+  ]
+}

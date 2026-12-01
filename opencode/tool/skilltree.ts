@@ -12,7 +12,8 @@
  *   SKILLTREE_PATH              tree directory (default <cwd>/.skilltree)
  *   SKILLTREE_DESCRIPTION_FILE  tool description (default <cwd>/.opencode/skilltree-description.txt)
  *   SKILLTREE_EMBED_DEPTH / SKILLTREE_TOP_K / SKILLTREE_EMBED_MODEL / SKILLTREE_LOG  passed through
- *   SKILLTREE_QUERY             model (default) | task | context: who writes the search query
+ *   SKILLTREE_QUERY             model (default) | task | context | traverse | traverse-flat: who writes
+ *                               the search query, or (traverse*) who selects the skill (skilltree/traverser.py)
  *                               (skilltree/query_writer.py). task/context send the session's
  *                               first user message (and, for context, the recent conversation)
  *                               read from the opencode server at SKILLTREE_OPENCODE_URL.
@@ -52,7 +53,7 @@ async function sessionText(sessionID: string): Promise<{ task: string | null; co
     (m.parts || []).filter((p: any) => p.type === "text" && p.text && !p.synthetic).map((p: any) => p.text).join("\n").trim()
   const firstUser = msgs.find((m) => m.info?.role === "user")
   const task = firstUser ? textOf(firstUser) || null : null
-  if (QUERY_MODE !== "context") return { task, context: null }
+  if (QUERY_MODE !== "context" && !QUERY_MODE.startsWith("traverse")) return { task, context: null }
   const lines: string[] = []
   for (const m of msgs) {
     if (m === firstUser) continue

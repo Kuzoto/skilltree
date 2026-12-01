@@ -1,0 +1,22 @@
+{
+  "sources": [
+    {
+      "skills_dir": "/z/calvo/research/SkillTree/libraries/qwen3.5-9b-small",
+      "skills": [
+        "answer-format-discipline",
+        "code-answer-format-check",
+        "exact-entity-criteria-check",
+        "factual-precision-patterns",
+        "output-compliance-and-budget"
+      ]
+    }
+  ],
+  "max_children": 6,
+  "embed_model": "BAAI/bge-base-en-v1.5",
+  "namer": {
+    "model": "Qwen3.5-9B",
+    "base_url": "http://localhost:12178/v1",
+    "source": "--base-url"
+  },
+  "log": []
+}

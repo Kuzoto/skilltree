@@ -75,6 +75,7 @@ class Navigator:
             for n, v in zip(nodes, embedder.encode([n.description or n.name for n in nodes])):
                 self.node_vec[id(n)] = v
         self._qvec: np.ndarray | None = None  # query vector of the current call (ranked only)
+        self._pick_vec: dict[int, np.ndarray] = {}  # description vectors for pick(), filled lazily
 
     # ── public ────────────────────────────────────────────────────────────
     def call(self, query: str | None = None, parent: str | None = None,
@@ -92,6 +93,21 @@ class Navigator:
         except ToolError as e:
             return Result(f"Error: {e}", {"action": "error", "error": str(e),
                                           "query": query, "parent": parent, "child": child})
+
+    def pick(self, query: str, names: list[str]) -> tuple[str | None, list[dict]]:
+        """Score `query` against the entries of an earlier listing (by name) and return the
+        closest one with all scores. Used by the server's SKILLTREE_PICK_AFTER_LIST: a
+        search that follows a listing is read as a choice among the listed entries."""
+        nodes = [n for n in (self.tree.get(x) for x in names) if n is not None]
+        if not nodes or self.embedder is None:
+            return None, []
+        missing = [n for n in nodes if id(n) not in self._pick_vec]
+        if missing:
+            for n, v in zip(missing, self.embedder.encode([n.description or n.name for n in missing])):
+                self._pick_vec[id(n)] = v
+        q = self.embedder.encode([query], query=True)[0]
+        scored = sorted(((n, float(self._pick_vec[id(n)] @ q)) for n in nodes), key=lambda t: -t[1])
+        return scored[0][0].name, [{"name": n.name, "score": round(s, 4)} for n, s in scored]
 
     # ── internals ─────────────────────────────────────────────────────────
     def _call(self, query, parent, child) -> Result:

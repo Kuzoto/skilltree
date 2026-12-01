@@ -97,6 +97,11 @@
 #                own `query`) | task (the harness writes it from the question, once per
 #                question, SkillFlow-style) | context (from the question + the conversation
 #                so far + the agent's query). Written by the base model on this job's vLLM.
+#                traverse: a traverser subagent (same base model) writes the query, takes the
+#                top SKILLTREE_TOP_K entry-layer matches (no cutoff), walks down by choosing,
+#                and returns one skill in full (skilltree/traverser.py; SKILLTREE_TRAVERSE_STEPS
+#                max choices, default 6; SKILLTREE_TRAVERSE_FLOOR optional score floor).
+#                traverse-flat: control, the subagent picks from all skills in one flat list.
 #   SKILLTREE_LISTING  tree mode: plain (default) | ranked — ranked listings sort entries by
 #                similarity to the query, name what each category contains (skills and
 #                subcategories), and, when the listing holds skills, end with the exact
@@ -132,6 +137,9 @@
 #   SKILLTREE_MIN_SCORE    no-match cutoff: a query whose best entry-layer cosine is below
 #                this gets "no matching skill" instead of the closest category
 #                (default: skilltree.navigator.DEFAULT_MIN_SCORE)
+#   SKILLTREE_PICK_AFTER_LIST  1: a search right after a listing (same question) opens the
+#                listed entry closest to the query instead of searching from the root
+#                (skilltree/server.py). Default 0.
 #   SKILLTREE_NAMES        none (default) | top | all — node names in the tool description
 #                ("all" is the name-map ablation: the model can jump to leaves by name)
 #   SKILLTREE_EMBED_MODEL  sentence-transformers model (default BAAI/bge-base-en-v1.5)
@@ -308,6 +316,10 @@ if [ "${SKILL_MODE:-}" = tree ]; then
     export SKILLTREE_LOG="${SKILLTREE_LOG:-$RESULTS_DIR/skilltree-${MODE}-${SLURM_JOB_ID:-local}.jsonl}"
     kv "Skill tree" "$SKILLTREE_PATH"
     [ -n "${SKILLTREE_MIN_SCORE:-}" ] && export SKILLTREE_MIN_SCORE
+    export SKILLTREE_PICK_AFTER_LIST="${SKILLTREE_PICK_AFTER_LIST:-0}"
+    [ -n "${SKILLTREE_TRAVERSE_STEPS:-}" ] && export SKILLTREE_TRAVERSE_STEPS
+    [ -n "${SKILLTREE_TRAVERSE_FLOOR:-}" ] && export SKILLTREE_TRAVERSE_FLOOR
+    [ "$SKILLTREE_PICK_AFTER_LIST" = 1 ] && kv "Tree follow-up" "a search right after a listing opens the closest listed entry"
     export SKILLTREE_LISTING="${SKILLTREE_LISTING:-plain}"
     case "$SKILLTREE_LISTING" in
         plain) kv "Tree listing" "plain (names + descriptions)" ;;
@@ -321,11 +333,15 @@ if [ "${SKILL_MODE:-}" = tree ]; then
     export SKILLTREE_QUERY="${SKILLTREE_QUERY:-model}"
     case "$SKILLTREE_QUERY" in
         model) kv "Tree query" "written by the agent" ;;
-        task|context)
+        task|context|traverse|traverse-flat)
             export SKILLTREE_QUERY_MODEL="${SKILLTREE_QUERY_MODEL:-${SERVED_NAME:-${VLLM_SERVED:-}}}"
             [ -n "$SKILLTREE_QUERY_MODEL" ] || die "SKILLTREE_QUERY=$SKILLTREE_QUERY needs a vLLM model (VLLM_MODEL or VLLM_SERVED)"
-            kv "Tree query" "written by the harness from the $([ "$SKILLTREE_QUERY" = task ] && echo task || echo "task + conversation") ($SKILLTREE_QUERY_MODEL, thinking off)" ;;
-        *) die "SKILLTREE_QUERY must be model|task|context, not '$SKILLTREE_QUERY'" ;;
+            case "$SKILLTREE_QUERY" in
+                task|context) kv "Tree query" "written by the harness from the $([ "$SKILLTREE_QUERY" = task ] && echo task || echo "task + conversation") ($SKILLTREE_QUERY_MODEL, thinking off)" ;;
+                traverse) kv "Tree selection" "traverser subagent ($SKILLTREE_QUERY_MODEL, thinking off): query -> top-$SKILLTREE_TOP_K entries -> walks down, returns one skill (max ${SKILLTREE_TRAVERSE_STEPS:-6} choices)" ;;
+                traverse-flat) kv "Tree selection" "traverser subagent ($SKILLTREE_QUERY_MODEL, thinking off) picks one skill from the flat list (control)" ;;
+            esac ;;
+        *) die "SKILLTREE_QUERY must be model|task|context|traverse|traverse-flat, not '$SKILLTREE_QUERY'" ;;
     esac
     kv "Tree search" "embed depth $SKILLTREE_EMBED_DEPTH, top-k $SKILLTREE_TOP_K, names $SKILLTREE_NAMES, min score ${SKILLTREE_MIN_SCORE:-default}"
     kv "Tree call log" "$SKILLTREE_LOG"

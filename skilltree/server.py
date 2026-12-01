@@ -12,6 +12,13 @@ With SKILLTREE_QUERY=task|context, a call that starts a search (a `query`, or no
 `parent` at all) gets a query written by the harness (skilltree/query_writer.py)
 instead of the model's; calls with `parent` are unchanged.
 
+With SKILLTREE_QUERY=traverse|traverse-flat, a call that starts a search is answered by a
+traverser subagent (skilltree/traverser.py) that selects one skill and returns it in full.
+
+With SKILLTREE_PICK_AFTER_LIST=1, a search (`query`, after any harness rewrite) that comes
+right after a listing in the same session opens the listed entry closest to the query, as
+if the model had called it with `parent`; logged with meta.via = "pick_after_list".
+
 Every call is also appended to $SKILLTREE_LOG (JSONL) when that is set.
 """
 
@@ -24,6 +31,7 @@ import time
 
 from .navigator import from_env
 from .query_writer import QueryWriter, mode_from_env
+from .traverser import MODES as TRAVERSE_MODES, Traverser
 
 
 def main() -> None:
@@ -39,7 +47,8 @@ def main() -> None:
     try:
         nav = from_env()
         query_mode = mode_from_env()
-        writer = QueryWriter(query_mode) if query_mode != "model" else None
+        traverser = Traverser(nav, query_mode) if query_mode in TRAVERSE_MODES else None
+        writer = QueryWriter(query_mode) if query_mode in ("task", "context") else None
     except Exception as e:  # report instead of dying silently, so the tool can say why
         send({"ready": False, "error": f"{type(e).__name__}: {e}"})
         return
@@ -57,6 +66,9 @@ def main() -> None:
 
     log_path = os.environ.get("SKILLTREE_LOG")
     last_query: dict[str, str] = {}  # session -> query of its latest search
+    # SKILLTREE_PICK_AFTER_LIST=1: session -> entries its latest call listed
+    pick_after_list = os.environ.get("SKILLTREE_PICK_AFTER_LIST", "0") == "1"
+    last_listing: dict[str, list[str]] = {}
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -71,17 +83,36 @@ def main() -> None:
         t = time.time()
         try:
             query, parent, extra = req.get("query"), req.get("parent"), {}
-            if writer is not None and (query or not parent):
-                written, extra = writer.write(session=req.get("session"), task=req.get("task"),
-                                              context=req.get("context"), agent_query=query)
-                extra.update(task_chars=len(req.get("task") or ""), context_chars=len(req.get("context") or ""))
-                if written:
-                    query, parent = written, None  # a fresh search, as if the model asked for it
             session = req.get("session")
-            res = nav.call(query, parent, req.get("child"),
-                           rank_query=None if query else last_query.get(session))
-            if query and session:
-                last_query[session] = query  # ranks later `parent` listings of this question
+            if traverser is not None and (query or not parent):
+                res = traverser.run(session=session, task=req.get("task"),
+                                    context=req.get("context"), agent_query=query)
+                extra = {"task_chars": len(req.get("task") or ""),
+                         "context_chars": len(req.get("context") or "")}
+            else:
+                if writer is not None and (query or not parent):
+                    written, extra = writer.write(session=session, task=req.get("task"),
+                                                  context=req.get("context"), agent_query=query)
+                    extra.update(task_chars=len(req.get("task") or ""), context_chars=len(req.get("context") or ""))
+                    if written:
+                        query, parent = written, None  # a fresh search, as if the model asked for it
+                listed = last_listing.get(session) if pick_after_list and session else None
+                if query and listed:
+                    # A search right after a listing: open the listed entry closest to the query
+                    # instead of searching from the root again (models re-search rather than load).
+                    best, scores = nav.pick(query, listed)
+                    res = nav.call(None, best, None, rank_query=query)
+                    res.meta.update(query=query, via="pick_after_list", pick_scores=scores)
+                else:
+                    res = nav.call(query, parent, req.get("child"),
+                                   rank_query=None if query else last_query.get(session))
+                if query and session:
+                    last_query[session] = query  # ranks later `parent` listings of this question
+                if session:
+                    if res.meta.get("action") == "list":
+                        last_listing[session] = list(res.meta.get("returned") or [])
+                    else:
+                        last_listing.pop(session, None)
             res.meta.update(extra)
             reply = {"id": req.get("id"), "output": res.output, "meta": res.meta}
         except Exception as e:

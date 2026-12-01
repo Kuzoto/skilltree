@@ -22,7 +22,7 @@ import os
 import re
 import urllib.request
 
-MODES = ("model", "task", "context")
+MODES = ("model", "task", "context", "traverse", "traverse-flat")  # traverse*: skilltree/traverser.py
 
 SYSTEM = (
     "You write search queries for a library of skills. A skill is a reusable method or "
