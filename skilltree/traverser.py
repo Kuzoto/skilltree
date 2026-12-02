@@ -29,7 +29,7 @@ import urllib.request
 import numpy as np
 
 from .navigator import Navigator, Result
-from .query_writer import QueryWriter
+from .query_writer import QueryWriter, usage
 from .tree import Node
 
 SYSTEM = (
@@ -75,6 +75,9 @@ class Traverser:
             chosen = self._choose(task, context, leaves, meta) if leaves and task else None
         else:
             chosen = self._descend(task, context, agent_query, given, meta) if task else None
+        # the subagent's own cost (query writer + every choice), which opencode does not count
+        calls = [meta.get("query_tokens") or {}] + [s.get("tokens") or {} for s in meta["steps"]]
+        meta["subagent_tokens"] = {k: sum(c.get(k, 0) for c in calls) for k in ("in", "out")}
         if chosen is None:
             meta.update(action="no_skill", returned=[])
             return Result("The skill library has no skill for this step. Continue the task "
@@ -162,7 +165,9 @@ class Traverser:
             req = urllib.request.Request(f"{self.url}/chat/completions", data=json.dumps(body).encode(),
                                          headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                text = json.loads(r.read())["choices"][0]["message"].get("content") or ""
+                resp = json.loads(r.read())
+            step["tokens"] = usage(resp)
+            text = resp["choices"][0]["message"].get("content") or ""
             text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
             out = json.loads(text)
             choice, step["reason"] = str(out.get("choice", "")).strip(), out.get("reason")

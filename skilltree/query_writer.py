@@ -35,6 +35,13 @@ SYSTEM = (
 )
 
 
+def usage(resp: dict) -> dict:
+    """Token counts of one chat completion, for the SkillTree log (harness calls never
+    reach opencode's own token accounting)."""
+    u = resp.get("usage") or {}
+    return {"in": u.get("prompt_tokens", 0), "out": u.get("completion_tokens", 0)}
+
+
 def mode_from_env() -> str:
     mode = os.environ.get("SKILLTREE_QUERY", "model").strip().lower() or "model"
     if mode not in MODES:
@@ -92,6 +99,7 @@ class QueryWriter:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 out = json.loads(r.read())
+            meta["query_tokens"] = usage(out)
             text = (out["choices"][0]["message"].get("content") or "").strip()
         except Exception as e:  # noqa: BLE001 - logged; caller falls back to the agent's query
             meta["query_error"] = f"{type(e).__name__}: {e}"
