@@ -1,0 +1,77 @@
+{
+  "sources": [
+    {
+      "skills_dir": "/gpfs/accounts/cse592f26_class_root/cse592f26_class/muchenw/SkillTree/libraries/gpt-oss-20b",
+      "skills": [
+        "brand-guidelines",
+        "doc-coauthoring",
+        "docx",
+        "frontend-design",
+        "internal-comms",
+        "mcp-builder",
+        "pdf",
+        "theme-factory",
+        "web-artifacts-builder",
+        "webapp-testing",
+        "wiki-table-extractor",
+        "xlsx"
+      ]
+    }
+  ],
+  "max_children": 6,
+  "embed_model": "BAAI/bge-base-en-v1.5",
+  "namer": {
+    "model": "gpt-oss-20b",
+    "base_url": "http://gl1513.arc-ts.umich.edu:12207/v1",
+    "source": "--served gpt-oss-20b"
+  },
+  "log": [
+    {
+      "category": "web-design-toolkit",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "brand-guidelines",
+        "frontend-design",
+        "mcp-builder",
+        "theme-factory",
+        "web-artifacts-builder",
+        "webapp-testing",
+        "wiki-table-extractor"
+      ]
+    },
+    {
+      "category": "web-utility-suite",
+      "parent": "web-design-toolkit",
+      "depth": 2,
+      "skills": [
+        "mcp-builder",
+        "web-artifacts-builder",
+        "webapp-testing",
+        "wiki-table-extractor"
+      ]
+    },
+    {
+      "category": "design-standards",
+      "parent": "web-design-toolkit",
+      "depth": 2,
+      "skills": [
+        "brand-guidelines",
+        "frontend-design",
+        "theme-factory"
+      ]
+    },
+    {
+      "category": "document-data-management",
+      "parent": "root",
+      "depth": 1,
+      "skills": [
+        "doc-coauthoring",
+        "docx",
+        "internal-comms",
+        "pdf",
+        "xlsx"
+      ]
+    }
+  ]
+}
