@@ -29,7 +29,7 @@ import urllib.request
 import numpy as np
 
 from .navigator import Navigator, Result
-from .query_writer import QueryWriter, usage
+from .query_writer import QueryWriter, no_think, usage
 from .tree import Node
 
 SYSTEM = (
@@ -151,8 +151,7 @@ class Traverser:
             "messages": [{"role": "system", "content": SYSTEM},
                          {"role": "user", "content": "\n\n".join(parts)}],
             "temperature": 0.0,
-            "max_tokens": 200,
-            "chat_template_kwargs": {"enable_thinking": False},
+            **no_think(self.model, 200),
             "response_format": {"type": "json_schema", "json_schema": {"name": "choice", "schema": {
                 "type": "object",
                 "properties": {"reason": {"type": "string"},

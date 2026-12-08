@@ -82,6 +82,19 @@ case "$BENCH" in
     *) die "unknown BENCH '$BENCH' (sealqa|seal-hard|seal-hard-aligned|longseal|officeqa|officeqa-skillopt|livecodebench|livemathematicianbench)" ;;
 esac
 [ -f "$DATASET" ] || die "dataset not found: $DATASET"
+# officeqa-skillopt.csv was built on another machine and names every file by that machine's
+# absolute path (/home/kuzoto/research/EvoSkill/data_directories/...). Here that path doesn't
+# exist and sits outside the allowed dirs, so each read on it waited on a permission prompt
+# until the eval timeout (Dec 6 jobs 7722-7729). Point those paths at this checkout's data dir,
+# in a sibling copy so the source CSV stays as built.
+if [ -n "${DATA_DIRS:-}" ] && grep -q "/EvoSkill/data_directories/" "$DATASET" \
+   && grep -v -q -F "$EVOSKILL_DIR/data_directories/" <(grep -o "/[^ ,\"'\`()]*/EvoSkill/data_directories/" "$DATASET"); then
+    LOCAL_DS="${DATASET%.csv}.local.csv"
+    sed -E "s#/[^ ,\"'\`()]*/EvoSkill/data_directories/#$EVOSKILL_DIR/data_directories/#g" "$DATASET" > "$LOCAL_DS.tmp.$$" \
+        && mv -f "$LOCAL_DS.tmp.$$" "$LOCAL_DS"
+    echo "  dataset paths rewritten to $EVOSKILL_DIR/data_directories -> $LOCAL_DS" >&2
+    DATASET="$LOCAL_DS"
+fi
 case "$HARNESS" in opencode|codex|claude) ;; *) die "HARNESS must be opencode|codex|claude" ;; esac
 
 TRAIN_RATIO="${TRAIN_RATIO:-$TR}"; VAL_RATIO="${VAL_RATIO:-$VR}"

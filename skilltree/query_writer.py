@@ -42,6 +42,16 @@ def usage(resp: dict) -> dict:
     return {"in": u.get("prompt_tokens", 0), "out": u.get("completion_tokens", 0)}
 
 
+def no_think(model: str | None, max_tokens: int) -> dict:
+    """Request fields for a short answer with no visible reasoning. Qwen honours
+    enable_thinking=False. gpt-oss always reasons first and ignores it, so a small cap was
+    spent on reasoning and the content came back empty (job 7810: 0/49 SkillTree loads);
+    give it low effort and room to reason before the answer."""
+    if "gpt-oss" in (model or "").lower():
+        return {"max_tokens": max_tokens + 2048, "reasoning_effort": "low"}
+    return {"max_tokens": max_tokens, "chat_template_kwargs": {"enable_thinking": False}}
+
+
 def mode_from_env() -> str:
     mode = os.environ.get("SKILLTREE_QUERY", "model").strip().lower() or "model"
     if mode not in MODES:
@@ -91,8 +101,7 @@ class QueryWriter:
             "messages": [{"role": "system", "content": SYSTEM},
                          {"role": "user", "content": self.prompt(task, context, agent_query)}],
             "temperature": 0.0,
-            "max_tokens": 64,
-            "chat_template_kwargs": {"enable_thinking": False},
+            **no_think(self.model, 64),
         }
         req = urllib.request.Request(f"{self.url}/chat/completions", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
